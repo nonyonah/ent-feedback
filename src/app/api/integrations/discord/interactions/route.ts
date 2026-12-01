@@ -1,3 +1,4 @@
+import {wakeMaintenance} from '@/server/maintenance-wake';
 import {after} from 'next/server';
 import {processIntegrationJobs} from '@/server/connected-apps/worker';
 import {getServerEnv} from '@/server/env';
@@ -19,7 +20,7 @@ export async function POST(request:Request){
  if(p.type===5&&!p.data.custom_id.endsWith(':submit')||p.type===3&&p.data.custom_id.endsWith(':submit'))return ephemeral('This action is not supported.');
  // Validate membership again in the worker; acknowledge before external work.
  if(!env.INTEGRATION_ENCRYPTION_KEY)throw Error();const key='discord:action:'+p.id;
- await getDb().insert(jobs).values({type:'integration_delivery',dedupeKey:key,maxAttempts:5,payload:{kind:'discord_action',sealed:seal(p,env.INTEGRATION_ENCRYPTION_KEY,'discord-interaction:'+key),expires:Date.now()+14*60000}}).onConflictDoNothing();
+ wakeMaintenance('integrations');await getDb().insert(jobs).values({type:'integration_delivery',dedupeKey:key,maxAttempts:5,payload:{kind:'discord_action',sealed:seal(p,env.INTEGRATION_ENCRYPTION_KEY,'discord-interaction:'+key),expires:Date.now()+14*60000}}).onConflictDoNothing();
  after(()=>processIntegrationJobs(2).then(()=>undefined));
  return Response.json({type:5,data:{flags:64}});
  }catch{return ephemeral('The action could not be completed. Link your Discord account in Ent and check your workspace permissions.');}

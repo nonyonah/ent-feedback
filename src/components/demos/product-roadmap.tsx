@@ -1,0 +1,16 @@
+'use client';
+import {DemoStage,DemoWindow,Filler} from './foundation';
+import {StatusLabel} from '@/components/feedback/status-label';
+import {Button} from '@/components/ui/button';
+import {DotsSixVerticalIcon,ArrowUpIcon,ChatCircleIcon} from '@/components/icons';
+import type {Act} from './kit/act';
+type Scene={shipped:boolean;dragging:boolean;x:number;y:number;confirm:boolean};
+const initial:Scene={shipped:false,dragging:false,x:0,y:0,confirm:false};
+async function script(a:Act<Scene>){
+ a.mark('opening');await a.wait(1000);await a.move('roadmap-grip');const from=a.center('roadmap-grip');const progress=a.center('progress-slot');const shipped=a.center('shipped-slot');
+ await a.drag({x:from.x+shipped.x-progress.x,y:from.y},(at,start)=>a.put({dragging:true,x:at.x-start.x,y:at.y-start.y}),{duration:1100});
+ await a.set({dragging:false,confirm:true});a.mark('confirm');await a.wait(1000);await a.click('confirm-shipped');await a.set({shipped:true,confirm:false,x:0,y:0});a.mark('shipped');await a.wait(2600);
+ await a.move('roadmap-grip');const current=a.center('roadmap-grip');await a.drag({x:current.x+progress.x-shipped.x,y:current.y},(at,start)=>a.put({dragging:true,x:at.x-start.x,y:at.y-start.y}),{duration:1000});
+ await a.set({shipped:false,dragging:false,x:0,y:0});await a.wait(650);await a.move(a.layout==='compact'?{x:333,y:405}:{x:690,y:405});await a.wait(850);
+}
+export function ProductRoadmapDemo(){return <DemoStage width={720} height={420} compact={{below:620,width:358,height:440}} initial={initial} poster={{...initial,shipped:true}} script={script} className="ent-roadmap" cursor={{at:{wide:{x:690,y:405},compact:{x:333,y:405}}}}>{(s,_rect,layout)=>{const pitch=layout==='compact'?154:207;return <DemoWindow title="Roadmap"><div className="ent-roadmap-columns">{(['planned','in-progress','shipped'] as const).map((status,i)=><div className={'ent-roadmap-column ent-column-'+i} key={status}><StatusLabel status={status}/><div className="ent-roadmap-slot" data-target={i===1?'progress-slot':i===2?'shipped-slot':undefined}>{i===0&&<div className="ent-roadmap-secondary">Custom fields<small>Feature request</small></div>}</div><div className="ent-roadmap-filler"><Filler/><Filler width="45%"/></div><div className="ent-roadmap-filler"><Filler width="60%"/><Filler width="80%"/></div></div>)}<div className="ent-roadmap-card" data-lifted={s.dragging} style={{transform:`translate(${(s.shipped?2:1)*pitch+s.x}px,${s.y}px)`}}><div className="ent-roadmap-card-title"><span data-target="roadmap-grip" data-cursor="grab"><DotsSixVerticalIcon className="size-4"/></span>CSV export</div><p>Feature request</p><div className="ent-roadmap-card-meta"><StatusLabel status={s.shipped?'shipped':'in-progress'}/><span><ArrowUpIcon className="size-3"/>12</span><ChatCircleIcon className="size-3"/></div></div></div><div className="ent-demo-overlay" data-visible={s.confirm}><div className="ent-roadmap-confirm"><div className="ent-pane-heading">Add a note for voters?</div><p>Share what’s new on the public roadmap.</p><div className="ent-demo-field">CSV export is ready to use.</div><Button tabIndex={-1} size="sm" data-target="confirm-shipped">Mark shipped</Button></div></div></DemoWindow>;}}</DemoStage>;}

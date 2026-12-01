@@ -1,0 +1,14 @@
+'use client';
+import {DemoStage,DemoWindow,Filler} from './foundation';
+import {Row} from './kit/parts/Row';
+import {StatusLabel} from '@/components/feedback/status-label';
+import {Button} from '@/components/ui/button';
+import {ArrowLeftIcon,CaretDownIcon} from '@/components/icons';
+import type {Act} from './kit/act';
+type Scene={open:boolean;menu:boolean;planned:boolean};
+const initial:Scene={open:false,menu:false,planned:false};
+async function script(a:Act<Scene>){
+ a.mark('opening');await a.wait(1000);await a.click('manage-request');await a.set({open:true});await a.wait(750);await a.click('status-trigger');await a.set({menu:true});a.mark('status-menu');await a.wait(650);await a.click('status-planned');await a.set({menu:false,planned:true});a.mark('planned');await a.wait(2200);
+ await a.click('status-trigger');await a.set({menu:true});await a.wait(450);await a.click('status-open');await a.set({planned:false,menu:false});await a.wait(500);await a.click('back-requests');await a.set({open:false});await a.wait(650);await a.move(a.layout==='compact'?{x:333,y:410}:{x:690,y:410});await a.wait(850);
+}
+export function ManageFeedbackDemo(){return <DemoStage width={720} height={440} compact={{below:620,width:358,height:460}} initial={initial} poster={{open:true,menu:false,planned:true}} script={script} className="ent-manage" cursor={{at:{wide:{x:690,y:410},compact:{x:333,y:410}}}}>{s=><DemoWindow title="Requests"><div className="ent-manage-app" data-open={s.open}><div className="ent-manage-list"><div className="ent-inbox-tabs">All requests <span>3</span></div><div data-target="manage-request"><Row pad={14} selected={s.open} title="Dark mode support" subtitle="Maya Chen" meta={<StatusLabel status={s.planned?'planned':'open'}/>}/></div><Row pad={14} title="CSV exports" subtitle="Jordan Lee" meta={<StatusLabel status="in-progress"/>}/><div className="ent-inbox-filler"><Filler width="65%"/><Filler width="40%"/></div></div><div className="ent-manage-detail" data-visible={s.open}><div className="ent-chat-head"><Button tabIndex={-1} variant="ghost" size="icon-sm" data-target="back-requests"><ArrowLeftIcon className="size-4"/></Button><span>Product feedback</span></div><div className="ent-manage-copy"><div className="ent-pane-heading">Dark mode support</div><div className="ent-byline">Maya Chen · Feature request</div><p>A darker workspace for the late-night ideas.</p><Button tabIndex={-1} variant="outline" size="sm" data-target="status-trigger"><StatusLabel status={s.planned?'planned':'open'}/><CaretDownIcon className="size-3"/></Button><div className="ent-status-menu" data-visible={s.menu}>{(['open','planned','in-progress','shipped'] as const).map(status=><div key={status} data-target={'status-'+status}><StatusLabel status={status}/></div>)}</div></div></div></div></DemoWindow>}</DemoStage>;}

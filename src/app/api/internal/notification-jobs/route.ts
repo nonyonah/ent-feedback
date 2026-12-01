@@ -12,6 +12,9 @@ import {cleanExpiredAttachments} from "@/server/attachment-cleanup";
 import {processTrialEmails,enqueuePrepaidReminders} from '@/server/billing/trial-emails';
 import {processWeeklySummaries} from '@/server/ai/weekly-jobs';
 import {processClassificationJob} from '@/server/ai/classification-jobs';
+import {maintenanceProgress,parseMaintenanceStage,type MaintenanceStage} from '@/lib/maintenance-stages';
+import {boundedBody} from '@/server/connected-apps/security';
+import {maintenanceFollowup} from '@/server/maintenance-followup';
 
 export const maxDuration = 60;
 
@@ -22,7 +25,25 @@ export async function POST(request: Request) {
   if (!expected || expected.length !== received.length || !timingSafeEqual(expected, received)) {
     return Response.json({ error: "Unauthorized" }, { status: 401, headers:{"Cache-Control":"no-store"} });
   }
+  let stage:MaintenanceStage|undefined;
+  try{
+    const text=request.body?await boundedBody(request,1024):'';
+    if(text.trim())stage=parseMaintenanceStage(JSON.parse(text));
+  }catch{return Response.json({error:'Invalid maintenance stage'},{status:400,headers:{'Cache-Control':'no-store'}});}
+  if(stage&&process.env.MAINTENANCE_BACKLOG_REVIEWED!=='true')return Response.json({error:'Maintenance backlog review required before activation'},{status:409,headers:{'Cache-Control':'no-store'}});
   try {
+    if(stage){
+      const runners={
+        lifecycleQueue:()=>enqueueLifecycleEmails(3),prepaidQueue:()=>enqueuePrepaidReminders(3),
+        notifications:()=>processNotificationJobs(1),chat:()=>processChatJobs(1),lifecycle:()=>processLifecycleEmails(1),
+        trial:()=>processTrialEmails(1),integrations:()=>processIntegrationJobs(1),roadmap:()=>processRoadmapJobs(1),
+        changelog:()=>processChangelogJobs(),weekly:()=>processWeeklySummaries(),classification:()=>processClassificationJob(),
+        cleanup:()=>cleanExpiredAttachments(3),workspaceFiles:()=>cleanDeletedWorkspaceFiles(3),chatUploads:()=>cleanChatUploads(),
+      };
+      const result=await runners[stage]();
+      const retryAfterSeconds=await maintenanceFollowup(stage,result);
+      return Response.json({stage,result,progress:maintenanceProgress(result),retryAfterSeconds},{headers:{'Cache-Control':'no-store'}});
+    }
     const started=Date.now();
     const lifecycleQueue=await enqueueLifecycleEmails(3);
     const prepaidQueue=await enqueuePrepaidReminders(3);

@@ -1,4 +1,5 @@
 import 'server-only';
+import {wakeMaintenance} from './maintenance-wake';
 import {enqueueDiscord,enqueueLinearStatus,enqueueLinearCreate} from '@/server/connected-apps/queue';
 import {guestEmailVerified} from '@/server/guest-email';
 import {enqueueSlack} from '@/server/chat/notifications';
@@ -15,6 +16,7 @@ export function wantsActivity(p:typeof notificationPreferences.$inferSelect|unde
  return type==='new_feedback'?p.newFeedback:type==='feedback_comment'?p.feedbackComments:type==='comment_reply'?p.commentReplies:type==='comment_reaction'?p.commentReactions:type==='feedback_reaction'?p.feedbackReactions:type==='status_changed'?p.statusChanges:type==='type_changed'?p.typeChanges:true;
 }
 export async function publishActivity(tx:Tx,input:{type:ActivityType;workspaceId:string;feedbackId:string;actorId?:string;eventId:string;commentId?:string;parentCommentId?:string;skipSlack?:boolean;skipEmail?:boolean;systemUpdate?:boolean}){
+ wakeMaintenance('notifications');wakeMaintenance('chat');wakeMaintenance('integrations');
  const [post]=await tx.select().from(feedback).where(and(eq(feedback.id,input.feedbackId),eq(feedback.workspaceId,input.workspaceId),isNull(feedback.deletedAt))).limit(1);if(!post)return;
  const [workspace]=await tx.select({handle:workspaces.handle,name:workspaces.name}).from(workspaces).where(eq(workspaces.id,input.workspaceId)).limit(1);if(!workspace)return;
  if(!input.skipSlack&&(input.type==='new_feedback'||input.type==='status_changed'||input.type==='type_changed'||input.type==='feedback_comment'))await enqueueSlack(tx,{workspaceId:input.workspaceId,feedbackId:input.feedbackId,event:input.type,eventId:input.eventId});

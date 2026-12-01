@@ -1,4 +1,5 @@
 import 'server-only';
+import {wakeMaintenance} from '@/server/maintenance-wake';
 import {enqueueDiscord} from '@/server/connected-apps/queue';
 import {completedSlackBlocks} from '@/lib/chat/slack-suggestion';
 import {guestEmailVerified} from '@/server/guest-email';
@@ -16,6 +17,7 @@ import {secretSchema} from '@/server/integrations';
 import {operationsSchema} from '@/lib/chat/availability';
 import {sendChatEmail} from '@/server/email';
 export async function enqueueConversationNotice(tx:Queryable,workspaceId:string,id:string,event:'escalation'|'followup'|'reply',eventId:string,skipSlack=false){
+ wakeMaintenance('chat');
  const [conv]=await tx.select().from(conversations).where(and(eq(conversations.workspaceId,workspaceId),eq(conversations.id,id))).limit(1);if(!conv)return;
  const payload={workspaceId,conversationId:id,event,eventId};const emailEventId=event==='followup'?id+':'+Math.floor(Date.now()/300000):eventId;
  const [chatConfig]=await tx.select({operations:chatSettings.operations}).from(chatSettings).where(eq(chatSettings.workspaceId,workspaceId)).limit(1);const operations=operationsSchema.parse(chatConfig?.operations??{});
@@ -26,6 +28,7 @@ export async function enqueueConversationNotice(tx:Queryable,workspaceId:string,
  if(!skipSlack)await enqueueSlack(tx,{...payload,eventId});
 }
 export async function enqueueSlack(tx:Queryable,input:{workspaceId:string;event:string;eventId:string;conversationId?:string;feedbackId?:string;forceStatus?:boolean}){
+ wakeMaintenance('chat');
  const [settings]=await tx.select().from(chatSettings).where(eq(chatSettings.workspaceId,input.workspaceId)).limit(1);
  const enabled=input.event==='escalation'?(settings?.slackEscalations??true):input.event==='followup'||input.event==='reply'?(settings?.slackFollowups??true):input.event==='new_feedback'||input.event==='feedback_comment'?settings?.slackFeedback:settings?.slackStatuses;
  if(!enabled&&input.event!=='feature_linked'&&!(input.forceStatus&&input.conversationId&&input.event==='status_changed'))return;

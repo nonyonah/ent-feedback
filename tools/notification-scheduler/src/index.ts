@@ -1,7 +1,6 @@
-import {runNotificationSchedule} from './runner.mjs';
+import {scheduled,queue,enqueue,type SchedulerEnv} from './worker';
 export default {
- async scheduled(_controller,env){
-  try{const result=await runNotificationSchedule(env);console.log(JSON.stringify({event:'notification_maintenance',...result}));}
-  catch{console.error(JSON.stringify({event:'notification_maintenance_failed'}));throw new Error('Notification maintenance failed');}
- },
-} satisfies ExportedHandler<Env>;
+ scheduled,
+ queue:(batch,env)=>queue(batch,env),
+ fetch:enqueue,
+} satisfies ExportedHandler<SchedulerEnv>;

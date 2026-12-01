@@ -4,5 +4,6 @@ export const features = {
   customDomains: false,
   teams: true,
   feedbackAi: false,
+  lens: false,
 } as const;
 export type Feature = keyof typeof features;

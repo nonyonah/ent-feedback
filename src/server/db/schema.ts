@@ -984,3 +984,53 @@ export const analyticsWidgetInstalls=pgTable('analytics_widget_installs',{
  workspaceId:uuid('workspace_id').notNull(),
  createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
 },t=>[foreignKey({columns:[t.boardId,t.workspaceId],foreignColumns:[boards.id,boards.workspaceId]}).onDelete('cascade')]).enableRLS();
+
+/** Lens is per-workspace and off until an admin turns it on; retention drives report expiry. */
+export const lensSettings=pgTable('lens_settings',{
+ workspaceId:uuid('workspace_id').primaryKey().references(()=>workspaces.id,{onDelete:'cascade'}),
+ enabled:boolean('enabled').notNull().default(false),
+ screenshotEnabled:boolean('screenshot_enabled').notNull().default(true),
+ consoleEnabled:boolean('console_enabled').notNull().default(true),
+ networkEnabled:boolean('network_enabled').notNull().default(true),
+ maskSelectors:jsonb('mask_selectors').$type<string[]>().notNull().default([]),
+ retentionDays:integer('retention_days').notNull().default(90),
+ ...timestamps(),
+},t=>[check('lens_settings_retention_check',sql`${t.retentionDays} between 1 and 365`),check('lens_settings_mask_selectors_check',sql`jsonb_typeof(${t.maskSelectors}) = 'array' and jsonb_array_length(${t.maskSelectors}) <= 50`)]).enableRLS();
+
+/** One technical capture per bug report. Deleting the request removes the report with it. */
+export const lensReports=pgTable('lens_reports',{
+ id:uuid('id').primaryKey().defaultRandom(),
+ workspaceId:uuid('workspace_id').notNull().references(()=>workspaces.id,{onDelete:'cascade'}),
+ feedbackId:uuid('feedback_id').notNull(),
+ pageUrl:text('page_url').notNull(),
+ pagePath:text('page_path').notNull(),
+ viewportW:integer('viewport_w').notNull(),
+ viewportH:integer('viewport_h').notNull(),
+ userAgent:text('user_agent'),
+ selector:text('selector'),
+ elementText:text('element_text'),
+ elementBox:jsonb('element_box').$type<{x:number;y:number;width:number;height:number}>(),
+ release:text('release'),
+ consoleErrors:jsonb('console_errors').$type<string[]>().notNull().default([]),
+ networkFailures:jsonb('network_failures').$type<{method:string;path:string;status:number;durationMs:number}[]>().notNull().default([]),
+ fingerprint:text('fingerprint').notNull(),
+ consentTechnical:boolean('consent_technical').notNull().default(false),
+ expiresAt:timestamp('expires_at',{withTimezone:true}).notNull(),
+ ...timestamps(),
+},t=>[
+ foreignKey({name:'lens_reports_feedback_fk',columns:[t.feedbackId,t.workspaceId],foreignColumns:[feedback.id,feedback.workspaceId]}).onDelete('cascade'),
+ index('lens_reports_workspace_created_at_idx').on(t.workspaceId,t.createdAt),
+ index('lens_reports_workspace_fingerprint_idx').on(t.workspaceId,t.fingerprint),
+ index('lens_reports_expires_at_idx').on(t.expiresAt),
+ check('lens_reports_viewport_check',sql`${t.viewportW} between 1 and 10000 and ${t.viewportH} between 1 and 10000`),
+ check('lens_reports_page_url_length_check',sql`length(${t.pageUrl}) between 1 and 2048`),
+ check('lens_reports_page_path_length_check',sql`length(${t.pagePath}) between 1 and 512`),
+ check('lens_reports_selector_length_check',sql`${t.selector} is null or length(${t.selector}) <= 500`),
+ check('lens_reports_element_text_length_check',sql`${t.elementText} is null or length(${t.elementText}) <= 300`),
+ check('lens_reports_release_length_check',sql`${t.release} is null or length(${t.release}) <= 64`),
+ check('lens_reports_user_agent_length_check',sql`${t.userAgent} is null or length(${t.userAgent}) <= 512`),
+ check('lens_reports_console_errors_check',sql`jsonb_typeof(${t.consoleErrors}) = 'array' and jsonb_array_length(${t.consoleErrors}) <= 20`),
+ check('lens_reports_network_failures_check',sql`jsonb_typeof(${t.networkFailures}) = 'array' and jsonb_array_length(${t.networkFailures}) <= 20`),
+ check('lens_reports_fingerprint_check',sql`length(${t.fingerprint}) = 64`),
+]).enableRLS();
+

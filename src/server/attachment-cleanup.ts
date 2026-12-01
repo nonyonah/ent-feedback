@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, lt } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
-import { attachments, rateLimits } from "@/server/db/schema";
+import { attachments, feedback, lensReports, rateLimits } from "@/server/db/schema";
 import { deleteImage } from "@/server/storage";
 import { getServerEnv } from "@/server/env";
 
@@ -37,6 +37,40 @@ export async function cleanExpiredAttachments(limit = 10) {
       counts.failed++;
     }
     if (counts.failed) break;
+  }
+  const lens = await cleanExpiredLensReports(1);
+  counts.deleted += lens.deleted;
+  counts.failed += lens.failed;
+  return counts;
+}
+
+/**
+ * A Lens report past its retention window takes its screenshot with it: the
+ * storage object first, then the feedback row, whose cascade removes the report
+ * and any attachment rows. A failed storage delete keeps everything for the next
+ * run so no storage key is ever orphaned.
+ */
+export async function cleanExpiredLensReports(limit = 1) {
+  const db = getDb();
+  const counts = { deleted: 0, failed: 0 };
+  for (let i = 0; i < Math.min(10, Math.max(1, limit)); i++) {
+    const claimed = await db.transaction(async tx => {
+      const [row] = await tx.select({ id: lensReports.id, feedbackId: lensReports.feedbackId, workspaceId: lensReports.workspaceId })
+        .from(lensReports).where(lt(lensReports.expiresAt, new Date()))
+        .orderBy(asc(lensReports.expiresAt), asc(lensReports.id)).limit(1).for("update", { skipLocked: true });
+      return row ?? null;
+    });
+    if (!claimed) break;
+    const files = await db.select({ storageKey: attachments.storageKey }).from(attachments)
+      .where(and(eq(attachments.workspaceId, claimed.workspaceId), eq(attachments.feedbackId, claimed.feedbackId)));
+    try {
+      for (const file of files) await deleteImage(file.storageKey);
+    } catch {
+      counts.failed++;
+      break;
+    }
+    await db.delete(feedback).where(and(eq(feedback.id, claimed.feedbackId), eq(feedback.workspaceId, claimed.workspaceId)));
+    counts.deleted++;
   }
   return counts;
 }

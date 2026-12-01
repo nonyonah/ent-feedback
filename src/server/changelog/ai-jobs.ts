@@ -55,6 +55,7 @@ export async function processShippedChangelogJob(){
  }catch{
   const failed=job.attempts>=job.maxAttempts;
   await db.update(jobs).set({status:failed?'failed':'pending',lockedAt:null,lastError:'AI changelog draft could not be generated',runAt:new Date(Date.now()+Math.min(3600,30*2**(job.attempts-1))*1000),updatedAt:new Date()}).where(lease);
+  return {configured:true,processed:0};
  }
  return {configured:true,processed:1};
 }

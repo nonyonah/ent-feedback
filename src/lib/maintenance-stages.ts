@@ -6,3 +6,7 @@ export function parseMaintenanceStage(value:unknown):MaintenanceStage{
  if(Object.keys(input).length!==1||typeof input.stage!=='string'||!maintenanceStages.includes(input.stage as MaintenanceStage))throw Error('Unknown maintenance stage');
  return input.stage as MaintenanceStage;
 }
+export function maintenanceProgress(result:unknown){
+ const value=(result??{}) as Record<string,unknown>,ai=(value.ai??{}) as Record<string,unknown>;
+ return ['queued','processed','deleted','succeeded','sent','accepted','suppressed','published'].some(key=>Number(value[key])>0)||Number(ai.processed)>0;
+}

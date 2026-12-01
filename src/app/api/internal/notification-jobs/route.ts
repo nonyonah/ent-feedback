@@ -12,7 +12,7 @@ import {cleanExpiredAttachments} from "@/server/attachment-cleanup";
 import {processTrialEmails,enqueuePrepaidReminders} from '@/server/billing/trial-emails';
 import {processWeeklySummaries} from '@/server/ai/weekly-jobs';
 import {processClassificationJob} from '@/server/ai/classification-jobs';
-import {parseMaintenanceStage,type MaintenanceStage} from '@/lib/maintenance-stages';
+import {maintenanceProgress,parseMaintenanceStage,type MaintenanceStage} from '@/lib/maintenance-stages';
 import {boundedBody} from '@/server/connected-apps/security';
 import {maintenanceFollowup} from '@/server/maintenance-followup';
 
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
       };
       const result=await runners[stage]();
       const retryAfterSeconds=await maintenanceFollowup(stage,result);
-      return Response.json({stage,result,retryAfterSeconds},{headers:{'Cache-Control':'no-store'}});
+      return Response.json({stage,result,progress:maintenanceProgress(result),retryAfterSeconds},{headers:{'Cache-Control':'no-store'}});
     }
     const started=Date.now();
     const lifecycleQueue=await enqueueLifecycleEmails(3);

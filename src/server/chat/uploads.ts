@@ -20,9 +20,10 @@ export async function linkChatImages(tx:Queryable,workspaceId:string,conversatio
  await tx.update(chatUploads).set({requestId}).where(inArray(chatUploads.id,ids));
 }
 export async function cleanChatUploads(){
- const db=getDb();const tombstone='00000000-0000-0000-0000-000000000000';
+ const db=getDb();const tombstone='00000000-0000-0000-0000-000000000000';let deleted=0;
  for(let i=0;i<3;i++){
   const row=await db.transaction(async tx=>{const [file]=await tx.select().from(chatUploads).where(or(eq(chatUploads.requestId,tombstone),and(isNull(chatUploads.requestId),lt(chatUploads.createdAt,new Date(Date.now()-86400000))))).orderBy(asc(chatUploads.createdAt)).limit(1).for('update',{skipLocked:true});if(!file)return null;await tx.update(chatUploads).set({requestId:tombstone}).where(eq(chatUploads.id,file.id));return file;});
-  if(!row)break;try{await deleteImage(row.storageKey);await db.delete(chatUploads).where(and(eq(chatUploads.id,row.id),eq(chatUploads.requestId,tombstone)));}catch{break;}
+  if(!row)break;try{await deleteImage(row.storageKey);await db.delete(chatUploads).where(and(eq(chatUploads.id,row.id),eq(chatUploads.requestId,tombstone)));deleted++;}catch{break;}
  }
+ return {deleted};
 }

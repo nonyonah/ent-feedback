@@ -9,11 +9,6 @@ const cycle=1800;
 /** A successor that reaches ahead to a due time the daily schedule would miss is bounded, so a chain cannot renew itself indefinitely. One that just clears work the last run made progress on is not: draining a backlog stops when the work does. */
 const maxHops=3;
 
-/** Whether the run cleared at least one item, which is what makes another drain worth queueing. */
-function madeProgress(result:unknown){
- const value=(result??{}) as Record<string,unknown>;
- return ['deleted','processed','queued','succeeded','published'].some(key=>Number(value[key])>0);
-}
 
 /** Seconds until the schedule itself next runs this stage, so a successor is queued only when it comes due sooner than the trigger already will. */
 function nextRun(stage:string,from:Date){
@@ -48,10 +43,10 @@ export async function callStage(env:SchedulerEnv,message:Wake,transport:typeof f
  if(!env.CRON_SECRET||env.CRON_SECRET.length<32)throw Error('Missing maintenance secret');
  const response=await transport(new URL('/api/internal/notification-jobs',origin),{method:'POST',headers:{Authorization:`Bearer ${env.CRON_SECRET}`,'Content-Type':'application/json'},body:JSON.stringify({stage:message.stage}),redirect:'error',signal:AbortSignal.timeout(55000)});
  if(!response.ok){await response.body?.cancel();throw Error('Maintenance request failed');}
- const result=await response.json() as {stage?:string;retryAfterSeconds?:number|null;result?:unknown};
+ const result=await response.json() as {stage?:string;retryAfterSeconds?:number|null;progress?:unknown};
  const delay=result.retryAfterSeconds;
  if(result.stage!==message.stage||!(delay===null||typeof delay==='number'&&Number.isInteger(delay)&&delay>=30&&delay<=43200))throw Error('Invalid maintenance response');
- return {stage:message.stage,retryAfterSeconds:delay,result:result.result};
+ return {stage:message.stage,retryAfterSeconds:delay,progress:result.progress===true};
 }
 
 export async function scheduled(controller:Pick<ScheduledController,'cron'|'scheduledTime'>,env:SchedulerEnv){
@@ -67,7 +62,7 @@ export async function queue(batch:MessageBatch<unknown>,env:SchedulerEnv,transpo
   try{
    const result=await callStage(env,message.body,transport);
    const stage=message.body.stage,delay=result.retryAfterSeconds,hops=message.body.hops??0;
-   if(delay!==null&&delay<cycle&&madeProgress(result.result))await env.JOBS.send(hops?{stage,hops}:{stage},{delaySeconds:delay});
+   if(delay!==null&&delay<cycle&&result.progress)await env.JOBS.send(hops?{stage,hops}:{stage},{delaySeconds:delay});
    else if(delay!==null&&!delivery.includes(stage)&&hops<maxHops&&delay<nextRun(stage,now))await env.JOBS.send({stage,hops:hops+1},{delaySeconds:delay});
    if(message.body.stage==='lifecycleQueue')await env.JOBS.send({stage:'lifecycle'});
    if(message.body.stage==='prepaidQueue')await env.JOBS.send({stage:'trial'});

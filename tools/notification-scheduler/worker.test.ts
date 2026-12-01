@@ -32,13 +32,17 @@ test('queue schedules database retry before acknowledging and retries transport 
  await queue(batch,env,async()=>Response.json({stage:'chat',retryAfterSeconds:90}));assert.equal(ack,1);assert.deepEqual(sent,[[{stage:'chat'},{delaySeconds:90}]]);
  await queue(batch,env,async()=>new Response(null,{status:503}));assert.equal(retry,1);assert.equal(ack,1);
 });
-test('a delivery wake past the next cycle is left to the trigger while a sweep wake is kept',async()=>{
+test('a successor wake is queued only when it beats the next run and the chain still has hops',async()=>{
  const {env,sent}=fixture();let ack=0,retry=0;
  const message=(stage:string)=>({body:{stage},ack:()=>ack++,retry:()=>retry++});
- await queue({messages:[message('trial')]},env,async()=>Response.json({stage:'trial',retryAfterSeconds:3600}));assert.deepEqual(sent,[]);
- await queue({messages:[message('trial')]},env,async()=>Response.json({stage:'trial',retryAfterSeconds:1799}));assert.deepEqual(sent.at(-1),[{stage:'trial'},{delaySeconds:1799}]);
- await queue({messages:[message('changelog')]},env,async()=>Response.json({stage:'changelog',retryAfterSeconds:39600}));assert.deepEqual(sent.at(-1),[{stage:'changelog'},{delaySeconds:39600}]);
- assert.equal(ack,3);assert.equal(retry,0);
+ const at=(iso:string)=>new Date(iso);
+ await queue({messages:[message('trial')]},env,async()=>Response.json({stage:'trial',retryAfterSeconds:3600}),at('2026-12-08T03:00:00Z'));assert.deepEqual(sent,[]);
+ await queue({messages:[message('trial')]},env,async()=>Response.json({stage:'trial',retryAfterSeconds:1799}),at('2026-12-08T03:00:00Z'));assert.deepEqual(sent.at(-1),[{stage:'trial'},{delaySeconds:1799}]);
+ await queue({messages:[message('changelog')]},env,async()=>Response.json({stage:'changelog',retryAfterSeconds:39600}),at('2026-12-08T03:00:00Z'));assert.deepEqual(sent.at(-1),[{stage:'changelog',hops:1},{delaySeconds:39600}]);
+ assert.equal(sent.length,2);
+ await queue({messages:[{body:{stage:'changelog',hops:1},ack:()=>ack++,retry:()=>retry++}]},env,async()=>Response.json({stage:'changelog',retryAfterSeconds:43200}),at('2026-12-08T15:00:00Z'));assert.equal(sent.length,2);
+ await queue({messages:[{body:{stage:'weekly',hops:3},ack:()=>ack++,retry:()=>retry++}]},env,async()=>Response.json({stage:'weekly',retryAfterSeconds:3600}),at('2026-12-07T02:00:00Z'));assert.equal(sent.length,2);
+ assert.equal(ack,5);assert.equal(retry,0);
 });
 test('enqueue rejects missing auth and unknown stages without publishing',async()=>{
  const {env,sent}=fixture();

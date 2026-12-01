@@ -1,11 +1,21 @@
-type Wake={stage:string};
+type Wake={stage:string;hops?:number};
 export type SchedulerEnv={APP_ORIGIN:string;ENABLED:string;CRON_SECRET:string;ENQUEUE_TOKEN:string;JOBS:Queue<Wake>};
 const stages=['lifecycleQueue','prepaidQueue','notifications','chat','lifecycle','trial','integrations','roadmap','changelog','weekly','classification','cleanup','workspaceFiles','chatUploads'];
 const delivery=['notifications','chat','integrations','roadmap','trial'];
 const nightly=['classification','changelog'];
 const sweep=stages.filter(stage=>!delivery.includes(stage));
-/** Delivery stages re-run every cycle, so their successor is only worth queueing when the work comes due inside one cycle; chaining past it stacks a chain per tick. Nightly and sweep stages keep their successor at any delay because they run once per day. */
+/** Delivery stages re-run every cycle, so their successor is only worth queueing when the work comes due inside one cycle; chaining past it stacks a chain per tick. */
 const cycle=1800;
+/** Nightly and sweep stages run once or twice a day, so a successor may hand itself a couple more wakes to reach a due time it would otherwise miss, then stops. */
+const maxHops=3;
+
+/** Seconds until the schedule itself next runs this stage, so a successor is queued only when it comes due sooner than the trigger already will. */
+function nextRun(stage:string,from:Date){
+ const at=new Date(Date.UTC(from.getUTCFullYear(),from.getUTCMonth(),from.getUTCDate(),stage==='weekly'?2:nightly.includes(stage)?1:3));
+ if(stage==='weekly'){at.setUTCDate(at.getUTCDate()+(8-from.getUTCDay())%7);if(at.getTime()<=from.getTime())at.setUTCDate(at.getUTCDate()+7);}
+ else if(at.getTime()<=from.getTime())at.setUTCDate(at.getUTCDate()+1);
+ return (at.getTime()-from.getTime())/1000;
+}
 
 /** One trigger keeps the account inside Free's five-cron cap; the clock decides the work. */
 export function stagesFor(date:Date){
@@ -18,7 +28,11 @@ export function stagesFor(date:Date){
 }
 
 export function validMessage(value:unknown):value is Wake{
- return Boolean(value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===1&&'stage' in value&&typeof value.stage==='string'&&stages.includes(value.stage));
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const {stage,hops}=value as {stage?:unknown;hops?:unknown};
+ if(typeof stage!=='string'||!stages.includes(stage))return false;
+ if(Object.keys(value).some(key=>key!=='stage'&&key!=='hops'))return false;
+ return hops===undefined||typeof hops==='number'&&Number.isInteger(hops)&&hops>=0&&hops<=maxHops;
 }
 
 export async function callStage(env:SchedulerEnv,message:Wake,transport:typeof fetch=fetch){
@@ -40,13 +54,17 @@ export async function scheduled(controller:Pick<ScheduledController,'cron'|'sche
  await env.JOBS.sendBatch(stagesFor(new Date(controller.scheduledTime)).map(stage=>({body:{stage}})));
 }
 
-export async function queue(batch:MessageBatch<unknown>,env:SchedulerEnv,transport:typeof fetch=fetch){
+export async function queue(batch:MessageBatch<unknown>,env:SchedulerEnv,transport:typeof fetch=fetch,now=new Date()){
  if(env.ENABLED!=='true'){batch.retryAll({delaySeconds:3600});return;}
  for(const message of batch.messages){
   if(!validMessage(message.body)){console.error('Invalid maintenance queue message');message.ack();continue;}
   try{
    const result=await callStage(env,message.body,transport);
-   if(result.retryAfterSeconds!==null&&(result.retryAfterSeconds<cycle||!delivery.includes(message.body.stage)))await env.JOBS.send(message.body,{delaySeconds:result.retryAfterSeconds});
+   const stage=message.body.stage,delay=result.retryAfterSeconds,hops=message.body.hops??0;
+   if(delay!==null){
+    if(delivery.includes(stage)){if(delay<cycle)await env.JOBS.send(message.body,{delaySeconds:delay});}
+    else if(hops<maxHops&&delay<nextRun(stage,now))await env.JOBS.send({stage,hops:hops+1},{delaySeconds:delay});
+   }
    if(message.body.stage==='lifecycleQueue')await env.JOBS.send({stage:'lifecycle'});
    if(message.body.stage==='prepaidQueue')await env.JOBS.send({stage:'trial'});
    message.ack();

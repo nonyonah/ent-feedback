@@ -1,4 +1,5 @@
 import 'server-only';
+import {wakeMaintenance} from '@/server/maintenance-wake';
 import {canOperateChat,requireChatOperator} from './operators';
 import {setConversationStatus} from './status';
 import {emojify} from 'node-emoji';
@@ -52,7 +53,7 @@ export async function receiveSlackEvent(input:unknown){
   });}catch(error){for(const file of staged)await deleteImage(file.key).catch(()=>{});throw error;}}
  }
 }
-export async function queueSlackEvent(tx:Queryable,payload:unknown,eventId:string){await tx.insert(jobs).values({type:'chat_delivery',dedupeKey:'slack:inbound:'+eventId,payload:{delivery:'slack_inbound',input:payload}}).onConflictDoNothing();}
+export async function queueSlackEvent(tx:Queryable,payload:unknown,eventId:string){wakeMaintenance('chat');await tx.insert(jobs).values({type:'chat_delivery',dedupeKey:'slack:inbound:'+eventId,payload:{delivery:'slack_inbound',input:payload}}).onConflictDoNothing();}
 
 // Button values identify a conversation, never an arbitrary workspace or destination URL.
 export const slackActionSchema=z.object({
@@ -62,6 +63,7 @@ export const slackActionSchema=z.object({
  actions:z.array(z.object({action_id:z.enum(['ent_chat_status_open','ent_chat_status_escalated','ent_chat_status_resolved','ent_chat_review_feature']),value:z.uuid(),action_ts:z.string().regex(/^\d+\.\d+$/)})).length(1),
 });
 export async function queueSlackAction(tx:Queryable,input:z.infer<typeof slackActionSchema>){
+ wakeMaintenance('chat');
  const action=input.actions[0];if(action.action_id==='ent_chat_review_feature')return;const eventId=slackRequestId([input.team.id,input.user.id,input.container.channel_id,input.container.message_ts,action.action_id,action.action_ts].join(':'));
  await tx.insert(jobs).values({type:'chat_delivery',dedupeKey:'slack:action:'+eventId,payload:{delivery:'slack_action',input,eventId}}).onConflictDoNothing();
 }

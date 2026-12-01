@@ -1,4 +1,5 @@
 import 'server-only';
+import {wakeMaintenance} from '@/server/maintenance-wake';
 import {and,asc,eq,lt,lte,sql,inArray,gt,not,or,isNotNull} from 'drizzle-orm';
 import {z} from 'zod';
 import {getDb,type Queryable} from '@/server/db/client';
@@ -14,6 +15,7 @@ const reminderLead=3*24*60*60*1000;
 // Called in the verified subscription-webhook transaction, never by a browser.
 export async function enqueueTrialEmails(db:Queryable,input:{workspaceId:string;subscriptionId:string;trialEnd:Date},now=new Date()){
  if(input.trialEnd<=now)return;
+ wakeMaintenance('trial');
  const owners=await db.select({id:users.id}).from(workspaceMembers).innerJoin(users,eq(users.id,workspaceMembers.userId)).where(and(eq(workspaceMembers.workspaceId,input.workspaceId),eq(workspaceMembers.role,'owner'),eq(workspaceMembers.status,'active'),sql`${users.email} is not null`));
  for(const owner of owners)for(const kind of ['started','ending'] as const){
   const trialEnd=input.trialEnd.toISOString();

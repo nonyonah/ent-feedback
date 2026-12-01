@@ -79,8 +79,10 @@ export function FeedbackProvider({children}:{children:React.ReactNode}){
   window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
   const changed=(event:Event)=>{if(event instanceof StorageEvent?event.key==='ent-feedback-updated:'+wid:(event as CustomEvent).detail===wid)refresh();};
   window.addEventListener('storage',changed);window.addEventListener('ent-feedback-updated',changed);
-  const timer=window.setInterval(refresh,15000);
-  return()=>{window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('storage',changed);window.removeEventListener('ent-feedback-updated',changed);window.clearInterval(timer);};
+  let lastActivity=Date.now();const active=()=>{lastActivity=Date.now();};
+  for(const type of ['pointerdown','keydown','wheel'] as const)window.addEventListener(type,active,{passive:true});
+  const timer=window.setInterval(()=>{if(Date.now()-lastActivity<300000)refresh();},60000);
+  return()=>{window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('storage',changed);window.removeEventListener('ent-feedback-updated',changed);for(const type of ['pointerdown','keydown','wheel'] as const)window.removeEventListener(type,active);window.clearInterval(timer);};
  },[reload,wid]);
  function retry(){setFailure({key,message:''});void reload();}
  function mutate(input:FeedbackCommand):Promise<MutationData>{

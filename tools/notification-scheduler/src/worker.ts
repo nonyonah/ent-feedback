@@ -1,0 +1,68 @@
+type Wake={stage:string};
+export type SchedulerEnv={APP_ORIGIN:string;ENABLED:string;CRON_SECRET:string;ENQUEUE_TOKEN:string;JOBS:Queue<Wake>};
+const stages=['lifecycleQueue','prepaidQueue','notifications','chat','lifecycle','trial','integrations','roadmap','changelog','weekly','classification','cleanup','workspaceFiles','chatUploads'];
+const delivery=['notifications','chat','integrations','roadmap','trial'];
+const nightly=['classification','changelog'];
+const sweep=stages.filter(stage=>!delivery.includes(stage));
+
+/** One trigger keeps the account inside Free's five-cron cap; the clock decides the work. */
+export function stagesFor(date:Date){
+ const selected=[...delivery];
+ const hour=date.getUTCHours(),atHourStart=date.getUTCMinutes()<30,day=date.getUTCDay();
+ if(hour===1&&atHourStart)selected.push(...nightly);
+ if(day===1&&hour===2&&atHourStart)selected.push('weekly');
+ if(hour===3&&atHourStart)selected.push(...sweep);
+ return selected;
+}
+
+export function validMessage(value:unknown):value is Wake{
+ return Boolean(value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===1&&'stage' in value&&typeof value.stage==='string'&&stages.includes(value.stage));
+}
+
+export async function callStage(env:SchedulerEnv,message:Wake,transport:typeof fetch=fetch){
+ if(!validMessage(message))throw Error('Invalid stage');
+ const origin=new URL(env.APP_ORIGIN);
+ if(origin.protocol!=='https:'||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash)throw Error('Invalid app origin');
+ if(!env.CRON_SECRET||env.CRON_SECRET.length<32)throw Error('Missing maintenance secret');
+ const response=await transport(new URL('/api/internal/notification-jobs',origin),{method:'POST',headers:{Authorization:`Bearer ${env.CRON_SECRET}`,'Content-Type':'application/json'},body:JSON.stringify(message),redirect:'error',signal:AbortSignal.timeout(55000)});
+ if(!response.ok){await response.body?.cancel();throw Error('Maintenance request failed');}
+ const result=await response.json() as {stage?:string;retryAfterSeconds?:number|null};
+ const delay=result.retryAfterSeconds;
+ if(result.stage!==message.stage||!(delay===null||typeof delay==='number'&&Number.isInteger(delay)&&delay>=30&&delay<=43200))throw Error('Invalid maintenance response');
+ return {stage:message.stage,retryAfterSeconds:delay};
+}
+
+export async function scheduled(controller:Pick<ScheduledController,'cron'|'scheduledTime'>,env:SchedulerEnv){
+ if(env.ENABLED!=='true')return;
+ if(controller.cron!=='*/30 * * * *')throw Error('Unknown schedule');
+ await env.JOBS.sendBatch(stagesFor(new Date(controller.scheduledTime)).map(stage=>({body:{stage}})));
+}
+
+export async function queue(batch:MessageBatch<unknown>,env:SchedulerEnv,transport:typeof fetch=fetch){
+ if(env.ENABLED!=='true'){batch.retryAll({delaySeconds:3600});return;}
+ for(const message of batch.messages){
+  if(!validMessage(message.body)){console.error('Invalid maintenance queue message');message.ack();continue;}
+  try{
+   const result=await callStage(env,message.body,transport);
+   if(result.retryAfterSeconds!==null)await env.JOBS.send(message.body,{delaySeconds:result.retryAfterSeconds});
+   if(message.body.stage==='lifecycleQueue')await env.JOBS.send({stage:'lifecycle'});
+   if(message.body.stage==='prepaidQueue')await env.JOBS.send({stage:'trial'});
+   message.ack();
+  }catch{console.error('Maintenance delivery deferred');message.retry({delaySeconds:300});}
+ }
+}
+
+export async function enqueue(request:Request,env:SchedulerEnv){
+ if(env.ENABLED!=='true')return new Response('Disabled',{status:503});
+ const token=env.ENQUEUE_TOKEN;
+ if(!token||token.length<32)return new Response('Not configured',{status:503});
+ const digest=async(value:string)=>new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));
+ const [expected,received]=await Promise.all([digest('Bearer '+token),digest(request.headers.get('authorization')??'')]);
+ let mismatch=0;for(let i=0;i<expected.length;i++)mismatch|=expected[i]^received[i];
+ if(mismatch)return new Response('Unauthorized',{status:401});
+ if(request.method!=='POST'||new URL(request.url).pathname!=='/enqueue')return new Response('Not found',{status:404});
+ const reader=request.body?.getReader();if(!reader)return new Response('Invalid message',{status:400});
+ let text='',size=0;const decoder=new TextDecoder();
+ while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>1024){await reader.cancel();return new Response('Too large',{status:413});}text+=decoder.decode(value,{stream:true});}
+ try{const message=JSON.parse(text+decoder.decode());if(!validMessage(message))return new Response('Invalid message',{status:400});await env.JOBS.send(message);return new Response(null,{status:202});}catch{return new Response('Enqueue failed',{status:503});}
+}

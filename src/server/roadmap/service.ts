@@ -1,4 +1,5 @@
 import 'server-only';
+import {wakeMaintenance} from '@/server/maintenance-wake';
 import { displayedVotes } from "@/server/services/displayed-votes";
 import {randomUUID} from 'node:crypto';
 import {and,eq,sql,isNull,desc,asc,inArray,gte,lt} from 'drizzle-orm';
@@ -76,6 +77,7 @@ export async function updateRoadmap(id:string,input:unknown){
    const [updated]=await tx.select({...fields,roadmap_visible:feedback.roadmapVisible,shipped_notified_at:sql<string|null>`${feedback.shippedNotifiedAt}::text`}).from(feedback).where(eq(feedback.id,bid));return updated;
   });
   after(async()=>{
+   wakeMaintenance('roadmap');
    if(statusFrom&&statusTo)await processIntegrationJobs(2);
    const context={boardId,user:{id:user.id,clerkUserId:user.clerkUserId}};
    if(statusFrom&&statusTo){trackServerAnalytics('status_changed',{from:statusFrom,to:statusTo},context);if(statusTo==='shipped')trackServerAnalytics('item_shipped',{},context);}

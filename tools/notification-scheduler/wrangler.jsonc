@@ -4,9 +4,10 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-11",
   "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": false,
+  "workers_dev": true,
   "observability": {"enabled": true, "head_sampling_rate": 1},
-  "triggers": {"crons": ["* * * * *"]},
+  "triggers": {"crons": ["*/30 * * * *"]},
+  "queues": {"producers":[{"binding":"JOBS","queue":"ent-maintenance"}],"consumers":[{"queue":"ent-maintenance","max_batch_size":1,"max_batch_timeout":5,"max_concurrency":1,"max_retries":3,"dead_letter_queue":"ent-maintenance-dead-letter"}]},
   "vars": {"APP_ORIGIN": "https://ent.riftlabs.xyz", "ENABLED": "false"},
-  "secrets": {"required": ["CRON_SECRET"]}
+  "secrets": {"required": ["CRON_SECRET","ENQUEUE_TOKEN"]}
 }

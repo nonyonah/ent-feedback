@@ -1,4 +1,5 @@
 "use server";
+import {wakeMaintenance} from '@/server/maintenance-wake';
 
 import {and,eq,inArray,isNull,notInArray,desc,sql} from "drizzle-orm";
 import {z} from "zod";
@@ -135,6 +136,7 @@ export async function setChangelogEntryStatusAction(workspaceId:string,entryId:s
       }).where(and(eq(changelogEntries.workspaceId,wid),eq(changelogEntries.id,eid)));
       return {firstPublish};
     });
+    if(value.status==='scheduled')wakeMaintenance('changelog');
     if(firstPublish)trackServerAnalytics("changelog_published",{},{user:actor});
     return readChangelogEntry(wid,eid);
   });

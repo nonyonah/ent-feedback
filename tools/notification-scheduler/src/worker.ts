@@ -6,7 +6,7 @@ const nightly=['classification','changelog'];
 const sweep=stages.filter(stage=>!delivery.includes(stage));
 /** Delivery stages re-run every cycle, so their successor is only worth queueing when the work comes due inside one cycle; chaining past it stacks a chain per tick. */
 const cycle=1800;
-/** Nightly and sweep stages run once or twice a day, so a successor may hand itself a couple more wakes to reach a due time it would otherwise miss, then stops. */
+/** Nightly and sweep stages run once or twice a day, so a successor may hand itself a couple more long wakes to reach a due time it would otherwise miss, then stops. A wake that is due inside one cycle is work already waiting, so it keeps draining without spending the budget. */
 const maxHops=3;
 
 /** Seconds until the schedule itself next runs this stage, so a successor is queued only when it comes due sooner than the trigger already will. */
@@ -40,7 +40,7 @@ export async function callStage(env:SchedulerEnv,message:Wake,transport:typeof f
  const origin=new URL(env.APP_ORIGIN);
  if(origin.protocol!=='https:'||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash)throw Error('Invalid app origin');
  if(!env.CRON_SECRET||env.CRON_SECRET.length<32)throw Error('Missing maintenance secret');
- const response=await transport(new URL('/api/internal/notification-jobs',origin),{method:'POST',headers:{Authorization:`Bearer ${env.CRON_SECRET}`,'Content-Type':'application/json'},body:JSON.stringify(message),redirect:'error',signal:AbortSignal.timeout(55000)});
+ const response=await transport(new URL('/api/internal/notification-jobs',origin),{method:'POST',headers:{Authorization:`Bearer ${env.CRON_SECRET}`,'Content-Type':'application/json'},body:JSON.stringify({stage:message.stage}),redirect:'error',signal:AbortSignal.timeout(55000)});
  if(!response.ok){await response.body?.cancel();throw Error('Maintenance request failed');}
  const result=await response.json() as {stage?:string;retryAfterSeconds?:number|null};
  const delay=result.retryAfterSeconds;
@@ -63,7 +63,7 @@ export async function queue(batch:MessageBatch<unknown>,env:SchedulerEnv,transpo
    const stage=message.body.stage,delay=result.retryAfterSeconds,hops=message.body.hops??0;
    if(delay!==null){
     if(delivery.includes(stage)){if(delay<cycle)await env.JOBS.send(message.body,{delaySeconds:delay});}
-    else if(hops<maxHops&&delay<nextRun(stage,now))await env.JOBS.send({stage,hops:hops+1},{delaySeconds:delay});
+    else if(delay<cycle||hops<maxHops&&delay<nextRun(stage,now))await env.JOBS.send({stage,hops:Math.min(hops+1,maxHops)},{delaySeconds:delay});
    }
    if(message.body.stage==='lifecycleQueue')await env.JOBS.send({stage:'lifecycle'});
    if(message.body.stage==='prepaidQueue')await env.JOBS.send({stage:'trial'});

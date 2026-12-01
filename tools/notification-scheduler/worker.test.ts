@@ -25,6 +25,7 @@ test('stage requests are authenticated, bounded, and reject false success',async
  await callStage(env,{stage:'chat'},async(url,init)=>{assert.equal(String(url),'https://ent.example/api/internal/notification-jobs');assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer '+env.CRON_SECRET);assert.equal(init?.redirect,'error');assert.deepEqual(JSON.parse(String(init?.body)),{stage:'chat'});return Response.json({stage:'chat',retryAfterSeconds:null});});
  await assert.rejects(callStage(env,{stage:'chat'},async()=>Response.json({ok:true})));
  await assert.rejects(callStage(env,{stage:'chat'},async()=>new Response(null,{status:503})));
+ await callStage(env,{stage:'changelog',hops:2},async(url,init)=>{assert.deepEqual(JSON.parse(String(init?.body)),{stage:'changelog'});return Response.json({stage:'changelog',retryAfterSeconds:null});});
 });
 test('queue schedules database retry before acknowledging and retries transport failure',async()=>{
  const {env,sent}=fixture();let ack=0,retry=0;
@@ -42,7 +43,8 @@ test('a successor wake is queued only when it beats the next run and the chain s
  assert.equal(sent.length,2);
  await queue({messages:[{body:{stage:'changelog',hops:1},ack:()=>ack++,retry:()=>retry++}]},env,async()=>Response.json({stage:'changelog',retryAfterSeconds:43200}),at('2026-12-08T15:00:00Z'));assert.equal(sent.length,2);
  await queue({messages:[{body:{stage:'weekly',hops:3},ack:()=>ack++,retry:()=>retry++}]},env,async()=>Response.json({stage:'weekly',retryAfterSeconds:3600}),at('2026-12-07T02:00:00Z'));assert.equal(sent.length,2);
- assert.equal(ack,5);assert.equal(retry,0);
+ await queue({messages:[{body:{stage:'classification',hops:3},ack:()=>ack++,retry:()=>retry++}]},env,async()=>Response.json({stage:'classification',retryAfterSeconds:30}),at('2026-12-08T03:00:00Z'));assert.deepEqual(sent.at(-1),[{stage:'classification',hops:3},{delaySeconds:30}]);
+ assert.equal(ack,6);assert.equal(retry,0);
 });
 test('enqueue rejects missing auth and unknown stages without publishing',async()=>{
  const {env,sent}=fixture();

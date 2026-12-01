@@ -4,6 +4,8 @@ const stages=['lifecycleQueue','prepaidQueue','notifications','chat','lifecycle'
 const delivery=['notifications','chat','integrations','roadmap','trial'];
 const nightly=['classification','changelog'];
 const sweep=stages.filter(stage=>!delivery.includes(stage));
+/** The trigger re-runs every stage each cycle, so a delayed successor is only worth queueing when the work comes due inside one cycle; chaining past it stacks a chain per tick. */
+const cycle=1800;
 
 /** One trigger keeps the account inside Free's five-cron cap; the clock decides the work. */
 export function stagesFor(date:Date){
@@ -44,7 +46,7 @@ export async function queue(batch:MessageBatch<unknown>,env:SchedulerEnv,transpo
   if(!validMessage(message.body)){console.error('Invalid maintenance queue message');message.ack();continue;}
   try{
    const result=await callStage(env,message.body,transport);
-   if(result.retryAfterSeconds!==null)await env.JOBS.send(message.body,{delaySeconds:result.retryAfterSeconds});
+   if(result.retryAfterSeconds!==null&&result.retryAfterSeconds<cycle)await env.JOBS.send(message.body,{delaySeconds:result.retryAfterSeconds});
    if(message.body.stage==='lifecycleQueue')await env.JOBS.send({stage:'lifecycle'});
    if(message.body.stage==='prepaidQueue')await env.JOBS.send({stage:'trial'});
    message.ack();

@@ -12,7 +12,7 @@ import {refreshPulseClusters} from './data';
 import {generatePulseClusterNarrative} from './narrative';
 import {pulseBudgetAllows, pulseReservation} from './budget';
 import {generateWeeklySummary, mondayUtc} from '@/server/ai/weekly-summary';
-import {deliverPulseDigest} from './deliver';
+import {deliverPendingPulseDigests,deliverPulseDigest} from './deliver';
 import {refreshPulseEmbeddings} from './embeddings';
 
 const type='pulse_digest';
@@ -72,6 +72,7 @@ export async function processPendingPulseDigests(limit=1){
     await processPulseDigest(workspaceId,digestId,now,periodEnd?new Date(periodEnd):now);
     processed++;
   }
+  await deliverPendingPulseDigests(2).catch(()=>0);
   return {processed};
 }
 

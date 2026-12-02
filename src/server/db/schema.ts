@@ -1090,7 +1090,7 @@ export const pulseDigests=pgTable('pulse_digest',{
  status:text('status').$type<'pending'|'completed'|'failed'>().notNull().default('pending'),deliveredAt:timestamp('delivered_at',{withTimezone:true}),...timestamps(),
 },t=>[unique('pulse_digest_id_workspace_unique').on(t.id,t.workspaceId),index('pulse_digest_workspace_created_idx').on(t.workspaceId,t.createdAt),check('pulse_digest_status_check',sql`${t.status} in ('pending','completed','failed')`)]).enableRLS();
 
-const vector=customType<{data:number[];driverData:string}>({dataType:()=>'vector(1536)'});
+const vector=customType<{data:number[];driverData:string}>({dataType:()=>'vector(1536)',toDriver:(value)=>'['+value.join(',')+']',fromDriver:(value)=>value.replace(/^\[/,'').replace(/\]$/,'').split(',').filter(Boolean).map(Number)});
 
 export const pulseEmbeddings=pgTable('pulse_embedding',{
  id:uuid('id').primaryKey().defaultRandom(),

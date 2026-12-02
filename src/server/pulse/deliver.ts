@@ -2,7 +2,7 @@ import 'server-only';
 import {and,desc,eq,gte,inArray,isNull} from 'drizzle-orm';
 import {getDb} from '@/server/db/client';
 import {getServerEnv} from '@/server/env';
-import {integrationConnections,pulseDigests,users,workspaceMembers,workspaces} from '@/server/db/schema';
+import {integrationConnections,pulseDigests,users,workspaceAiSettings,workspaceMembers,workspaces} from '@/server/db/schema';
 import {unseal} from '@/server/integration-crypto';
 import {secretSchema} from '@/server/integrations';
 import {slackApi} from '@/server/chat/slack';
@@ -79,11 +79,14 @@ export async function deliverPulseDigest(workspaceId:string,digestId:string,{now
   }
 }
 
-export async function deliverUndeliveredPulseDigests(workspaceId:string,now=new Date(),tools?:Partial<PulseDeliveryTools>){
+export async function deliverPendingPulseDigests(limit=2){
   const db=getDb();
-  const rows=await db.select({id:pulseDigests.id}).from(pulseDigests).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.status,'completed'),isNull(pulseDigests.deliveredAt),gte(pulseDigests.createdAt,new Date(now.getTime()-2*86400000)))).orderBy(desc(pulseDigests.createdAt)).limit(2);
+  const rows=await db.select({id:pulseDigests.id,workspaceId:pulseDigests.workspaceId}).from(pulseDigests)
+    .innerJoin(workspaceAiSettings,and(eq(workspaceAiSettings.workspaceId,pulseDigests.workspaceId),eq(workspaceAiSettings.pulseEnabled,true)))
+    .where(and(eq(pulseDigests.status,'completed'),isNull(pulseDigests.deliveredAt),gte(pulseDigests.createdAt,new Date(Date.now()-30*86400000))))
+    .orderBy(pulseDigests.createdAt).limit(Math.max(1,Math.min(5,limit)));
   let delivered=0;
-  for(const row of rows)if(await deliverPulseDigest(workspaceId,row.id,{now,tools})!=='skipped')delivered++;
+  for(const row of rows)if(await deliverPulseDigest(row.workspaceId,row.id)!=='skipped')delivered++;
   return delivered;
 }
 
@@ -127,10 +130,10 @@ async function emailRecipients(workspaceId:string,digestId:string,payload:Digest
   const emails=[...new Set(recipients.map(recipient=>recipient.email).filter((email):email is string=>Boolean(email)))];
   if(!emails.length)return;
   const body=[...context.summary.map(line=>'• '+line),...(context.shipped?['\n'+context.shipped]:[])].join('\n');
-  let sent=0;
+  let failed=false;
   for(const email of emails){
-    try{await tools.sendEmail({to:email,key:'pulse-digest:'+digestId+':'+email,subject:'Weekly digest · '+context.workspace.name,heading:'Your week in feedback',body,url:context.url,action:'Open Pulse'});sent++;}
-    catch{}
+    try{await tools.sendEmail({to:email,key:'pulse-digest:'+digestId+':'+email,subject:'Weekly digest · '+context.workspace.name,heading:'Your week in feedback',body,url:context.url,action:'Open Pulse'});}
+    catch{failed=true;}
   }
-  return sent?'email':undefined;
+  return failed?undefined:'email';
 }

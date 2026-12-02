@@ -6,6 +6,8 @@ import {comments, feedback, feedbackTags, lensReports, pulseClusters, pulseClust
 import {clusterPulse} from './clusters';
 import {scorePulse} from './score';
 import {readValidPulseDuplicateHints} from './duplicate-hints';
+import {readPulseSemanticPairs} from './semantic';
+import {getServerEnv} from '@/server/env';
 
 export async function refreshPulseClusters(workspaceId:string, now=new Date()) {
   return getDb().transaction(async tx => {
@@ -24,7 +26,9 @@ export async function refreshPulseClusters(workspaceId:string, now=new Date()) {
     const members=await tx.select().from(pulseClusterMembers).where(eq(pulseClusterMembers.workspaceId,workspaceId));
     const overrides=await tx.select().from(pulseOverrides).where(eq(pulseOverrides.workspaceId,workspaceId));
     const hints=await readValidPulseDuplicateHints(tx,workspaceId);
-    const groups=clusterPulse(posts.map(post=>({...post,tags:labels.filter(row=>row.feedbackId===post.id).map(row=>row.tagId),lensFingerprints:reports.filter(row=>row.feedbackId===post.id).map(row=>row.fingerprint),duplicateIds:hints.filter(hint=>hint.sourceFeedbackId===post.id).map(hint=>hint.targetFeedbackId)})),previous.map(row=>({id:row.id,memberIds:members.filter(member=>member.clusterId===row.id&&member.feedbackId).map(member=>member.feedbackId!)})));
+    const embeddingModel=getServerEnv().AI_EMBEDDING_MODEL;
+    const semantic=embeddingModel?await readPulseSemanticPairs(tx,workspaceId,embeddingModel).catch(()=>[]):[];
+    const groups=clusterPulse(posts.map(post=>({...post,tags:labels.filter(row=>row.feedbackId===post.id).map(row=>row.tagId),lensFingerprints:reports.filter(row=>row.feedbackId===post.id).map(row=>row.fingerprint),duplicateIds:[...hints.filter(hint=>hint.sourceFeedbackId===post.id).map(hint=>hint.targetFeedbackId),...semantic.filter(pair=>pair.source===post.id).map(pair=>pair.target),...semantic.filter(pair=>pair.target===post.id).map(pair=>pair.source)]})),previous.map(row=>({id:row.id,memberIds:members.filter(member=>member.clusterId===row.id&&member.feedbackId).map(member=>member.feedbackId!)})));
     const results=[];
     for(const group of groups){
       const id=previous.some(row=>row.id===group.id)?group.id:randomUUID();

@@ -71,7 +71,8 @@ export async function cleanExpiredLensReports(limit = 1) {
       // Only the object this report captured expires with it. A merge can move
       // another capture's screenshot onto the same request, and that one keeps
       // its own retention window.
-      await db.delete(attachments).where(and(eq(attachments.workspaceId, claimed.workspaceId), eq(attachments.feedbackId, claimed.feedbackId), eq(attachments.storageKey, claimed.screenshotKey)));
+      // The key is unique to the capture, and a merge can move its row onto another request.
+      await db.delete(attachments).where(and(eq(attachments.workspaceId, claimed.workspaceId), eq(attachments.storageKey, claimed.screenshotKey)));
     }
     await db.delete(lensReports).where(eq(lensReports.id, claimed.id));
     counts.deleted++;

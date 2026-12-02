@@ -20,11 +20,12 @@ export async function processWeeklySummaries(){
   if(!next)return [];
   return tx.update(jobs).set({status:'running',attempts:next.attempts+1,lockedAt:now,updatedAt:now}).where(eq(jobs.id,next.id)).returning();
  });
- if(!job)return {configured:true,processed:0};
+ if(!job)return {configured:true,processed:(await processPendingPulseDigests(1)).processed};
  const lease=and(eq(jobs.id,job.id),eq(jobs.status,'running'),eq(jobs.attempts,job.attempts),eq(jobs.lockedAt,now));
  try{
   const p=payload.parse(job.payload),end=new Date(p.weekStart),start=new Date(end.getTime()-7*86400000);
   const summary=await generateWeeklySummary(p.workspaceId,start,end);
+  await processPendingPulseDigests(1);
   await db.transaction(async tx=>{
    const [active]=await tx.select({id:jobs.id}).from(jobs).where(lease).for('update');if(!active)return;
    const [workspace]=await tx.select({id:workspaces.id}).from(workspaces).where(eq(workspaces.id,p.workspaceId)).for('update');
@@ -38,7 +39,6 @@ export async function processWeeklySummaries(){
     await processPulseDigest(p.workspaceId,digestId,now,end);
    }
   }catch(error){console.error('Pulse digest could not follow the weekly summary',{workspaceId:p.workspaceId,message:error instanceof Error?error.message.slice(0,120):'unknown'});}
-  await processPendingPulseDigests(1);
  }catch{
   const failed=job.attempts>=job.maxAttempts;
   await db.update(jobs).set({status:failed?'failed':'pending',lockedAt:null,lastError:'Weekly summary could not be generated',runAt:new Date(Date.now()+Math.min(3600,30*2**(job.attempts-1))*1000),updatedAt:new Date()}).where(lease);

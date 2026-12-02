@@ -61,8 +61,9 @@ export async function cleanExpiredLensReports(limit = 1) {
       return row ?? null;
     });
     if (!claimed) break;
-    const files = await db.select({ storageKey: attachments.storageKey }).from(attachments)
-      .where(and(eq(attachments.workspaceId, claimed.workspaceId), eq(attachments.feedbackId, claimed.feedbackId)));
+    const [report]=await db.select({createdAt:lensReports.createdAt}).from(lensReports).where(eq(lensReports.id, claimed.id)).limit(1);
+    const owned=and(eq(attachments.workspaceId, claimed.workspaceId), eq(attachments.feedbackId, claimed.feedbackId), report ? lte(attachments.createdAt, report.createdAt) : undefined);
+    const files = await db.select({ storageKey: attachments.storageKey }).from(attachments).where(owned);
     try {
       for (const file of files) await deleteImage(file.storageKey);
     } catch {
@@ -70,8 +71,7 @@ export async function cleanExpiredLensReports(limit = 1) {
       break;
     }
     // The request and its conversation outlive the capture; only what the capture owned expires.
-    const [report]=await db.select({createdAt:lensReports.createdAt}).from(lensReports).where(eq(lensReports.id, claimed.id)).limit(1);
-    await db.delete(attachments).where(and(eq(attachments.workspaceId, claimed.workspaceId), eq(attachments.feedbackId, claimed.feedbackId), report ? lte(attachments.createdAt, report.createdAt) : undefined));
+    await db.delete(attachments).where(owned);
     await db.delete(lensReports).where(eq(lensReports.id, claimed.id));
     counts.deleted++;
   }

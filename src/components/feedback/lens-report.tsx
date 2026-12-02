@@ -43,11 +43,16 @@ export function LensReport({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = React.useState(publicUser?.email ?? "");
   const [consent, setConsent] = React.useState(true);
   const [error, setError] = React.useState("");
-  const [captureConfig, setCaptureConfig] = React.useState<{ enabled: boolean; maskSelectors: string[] } | null>(null);
+  const [captureConfig, setCaptureConfig] = React.useState<"loading" | "ready" | "off">("loading");
+  const [masks, setMasks] = React.useState<string[]>([]);
 
   React.useEffect(() => {
     let active = true;
-    void loadLensCaptureConfigAction(project.id).then(result => { if (active && result.ok) setCaptureConfig(result.data); }).catch(() => {});
+    void loadLensCaptureConfigAction(project.id).then(result => {
+      if (!active) return;
+      if (result.ok && result.data.enabled) { setMasks(result.data.maskSelectors); setCaptureConfig("ready"); }
+      else setCaptureConfig("off");
+    }).catch(() => { if (active) setCaptureConfig("off"); });
     return () => { active = false; };
   }, [project.id]);
 
@@ -69,13 +74,13 @@ export function LensReport({ onDone }: { onDone: () => void }) {
   }, []);
 
   function start() {
-    if (captureConfig && !captureConfig.enabled) {
-      setError("Visual bug reports are not enabled for this workspace.");
+    if (captureConfig !== "ready") {
+      setError("Visual bug reports are not available right now.");
       return;
     }
     setError("");
     setPhase("picking");
-    postToHost({ type: "ent:lens-start", maskSelectors: captureConfig?.maskSelectors ?? [] });
+    postToHost({ type: "ent:lens-start", maskSelectors: masks });
   }
 
   async function submit(event: React.FormEvent) {

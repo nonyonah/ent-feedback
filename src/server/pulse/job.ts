@@ -14,7 +14,7 @@ import {pulseBudgetAllows, pulseReservation} from './budget';
 import {generateWeeklySummary, mondayUtc} from '@/server/ai/weekly-summary';
 
 const type='pulse_digest';
-const jobPayload=z.object({workspaceId:z.uuid(),digestId:z.uuid()}).strict();
+const jobPayload=z.object({workspaceId:z.uuid(),digestId:z.uuid(),periodEnd:z.iso.datetime().optional()}).strict();
 
 export async function pulseAllowed(workspaceId:string,db:Queryable=getDb()){
   if(!features.pulse)return false;
@@ -22,7 +22,7 @@ export async function pulseAllowed(workspaceId:string,db:Queryable=getDb()){
   return Boolean(setting?.enabled&&(await getWorkspaceEntitlements(workspaceId,db)).canPulse);
 }
 
-export async function enqueuePulseDigest(workspaceId:string,now=new Date()){
+export async function enqueuePulseDigest(workspaceId:string,now=new Date(),periodEnd=now){
   return getDb().transaction(async tx=>{
     await tx.select().from(workspaceAiSettings).where(eq(workspaceAiSettings.workspaceId,workspaceId)).for('update');
     if(!await pulseAllowed(workspaceId,tx))throw Error('Pulse is not enabled for this workspace.');
@@ -31,7 +31,7 @@ export async function enqueuePulseDigest(workspaceId:string,now=new Date()){
     if(existing)return jobPayload.parse(existing.payload).digestId;
     const id=randomUUID();
     await tx.insert(pulseDigests).values({id,workspaceId,payload:{},rendered:'',promptVersion:'pulse-v1',model:'template'});
-    await tx.insert(jobs).values({type,dedupeKey,payload:{workspaceId,digestId:id},runAt:now});
+    await tx.insert(jobs).values({type,dedupeKey,payload:{workspaceId,digestId:id,periodEnd:periodEnd.toISOString()},runAt:now});
     return id;
   });
 }
@@ -47,7 +47,10 @@ export async function regeneratePulseDigest(workspaceId:string,now=new Date()){
       await tx.update(jobs).set({status:'pending',attempts:0,lockedAt:null,lastError:null,runAt:now,updatedAt:now}).where(eq(jobs.id,existing.id));
       return jobPayload.parse(existing.payload).digestId;
     }
-    return await enqueuePulseDigest(workspaceId,now);
+    const id=randomUUID();
+    await tx.insert(pulseDigests).values({id,workspaceId,payload:{},rendered:'',promptVersion:'pulse-v1',model:'template'});
+    await tx.insert(jobs).values({type,dedupeKey,payload:{workspaceId,digestId:id,periodEnd:now.toISOString()},runAt:now});
+    return id;
   });
 }
 
@@ -59,12 +62,12 @@ export async function processPendingPulseDigests(limit=1){
     .orderBy(asc(jobs.runAt),asc(jobs.id)).limit(batch);
   let processed=0;
   for(const row of due){
-    const {workspaceId,digestId}=jobPayload.parse(row.payload);
+    const {workspaceId,digestId,periodEnd}=jobPayload.parse(row.payload);
     if(!await pulseAllowed(workspaceId)){
       await db.update(jobs).set({status:'failed',lastError:'Pulse is not enabled for this workspace',updatedAt:now}).where(eq(jobs.id,row.id));
       continue;
     }
-    await processPulseDigest(workspaceId,digestId,now);
+    await processPulseDigest(workspaceId,digestId,now,periodEnd?new Date(periodEnd):now);
     processed++;
   }
   return {processed};

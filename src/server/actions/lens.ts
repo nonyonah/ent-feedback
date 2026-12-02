@@ -10,6 +10,7 @@ import { attachments, boards, feedback, lensReports, lensSettings } from '@/serv
 import { linkAttachments } from '@/server/attachment-links';
 import { sanitizeImage } from '@/server/image-validation';
 import { deleteImage, putImage } from '@/server/storage';
+import { publishActivity } from '@/server/activity';
 import { feedbackActor, requireBoard } from '@/server/feedback-access';
 import { wakeMaintenance } from '@/server/maintenance-wake';
 import { consumeRateLimit } from '@/server/rate-limit';
@@ -76,6 +77,7 @@ export async function createLensReportAction(workspaceId: string, input: unknown
           body: value.description,
         })
         .returning({ id: feedback.id });
+      await publishActivity(tx, { type: 'new_feedback', workspaceId: wid, feedbackId: created.id, actorId: who.user?.id, eventId: created.id });
       await tx.insert(lensReports).values({
         workspaceId: wid,
         feedbackId: created.id,
@@ -186,6 +188,16 @@ export async function loadLensSettingsAction(workspaceId: string) {
           retentionDays: settings.retentionDays,
         }
       : { enabled: false, screenshotEnabled: true, consoleEnabled: true, networkEnabled: true, maskSelectors: [] as string[], retentionDays: 90 };
+  });
+}
+
+/** A visitor needs the workspace's masks (and whether capture is on) before the host starts picking. */
+export async function loadLensCaptureConfigAction(workspaceId: string) {
+  return runService(async () => {
+    requireFeature('lens');
+    const wid = z.uuid().parse(workspaceId);
+    const [settings] = await getDb().select({ enabled: lensSettings.enabled, maskSelectors: lensSettings.maskSelectors }).from(lensSettings).where(eq(lensSettings.workspaceId, wid)).limit(1);
+    return { enabled: Boolean(settings?.enabled), maskSelectors: settings?.maskSelectors ?? [] };
   });
 }
 

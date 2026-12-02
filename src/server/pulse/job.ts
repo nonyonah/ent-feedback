@@ -36,6 +36,21 @@ export async function enqueuePulseDigest(workspaceId:string,now=new Date()){
   });
 }
 
+/** An admin asking for a digest now regenerates this week's, even when one already completed. */
+export async function regeneratePulseDigest(workspaceId:string,now=new Date()){
+  return getDb().transaction(async tx=>{
+    await tx.select().from(workspaceAiSettings).where(eq(workspaceAiSettings.workspaceId,workspaceId)).for('update');
+    if(!await pulseAllowed(workspaceId,tx))throw Error('Pulse is not enabled for this workspace.');
+    const dedupeKey='pulse:'+workspaceId+':'+mondayUtc(now).toISOString();
+    const [existing]=await tx.select({id:jobs.id,payload:jobs.payload}).from(jobs).where(and(eq(jobs.type,type),eq(jobs.dedupeKey,dedupeKey))).limit(1);
+    if(existing){
+      await tx.update(jobs).set({status:'pending',attempts:0,lockedAt:null,lastError:null,runAt:now,updatedAt:now}).where(eq(jobs.id,existing.id));
+      return jobPayload.parse(existing.payload).digestId;
+    }
+    return await enqueuePulseDigest(workspaceId,now);
+  });
+}
+
 async function pulseCompletion(workspaceId:string,digestId:string,system:string,payload:unknown){
   const env=getServerEnv();
   if(!env.AI_BASE_URL||!env.AI_API_KEY||!env.AI_MODEL)throw Error('AI provider unavailable');
@@ -59,7 +74,7 @@ async function pulseCompletion(workspaceId:string,digestId:string,system:string,
   }
 }
 
-export async function processPulseDigest(workspaceId:string,digestId:string,now=new Date()){
+export async function processPulseDigest(workspaceId:string,digestId:string,now=new Date(),periodEnd=now){
   if(!await pulseAllowed(workspaceId))return;
   const db=getDb();
   const scope=and(sql`${jobs.payload}->>'workspaceId' = ${workspaceId}`,sql`${jobs.payload}->>'digestId' = ${digestId}`,eq(jobs.type,type));
@@ -75,10 +90,10 @@ export async function processPulseDigest(workspaceId:string,digestId:string,now=
   const lease=and(scope,eq(jobs.id,job.id),eq(jobs.status,'running'),eq(jobs.attempts,job.attempts),eq(jobs.lockedAt,now));
   try{
     const clusters=await refreshPulseClusters(workspaceId,now);
-    const since=new Date(now.getTime()-7*86400000);
-    const metrics=await generateWeeklySummary(workspaceId,since,now);
+    const since=new Date(periodEnd.getTime()-7*86400000);
+    const metrics=await generateWeeklySummary(workspaceId,since,periodEnd);
     const shipped=await db.select({id:feedback.id,title:feedback.title}).from(feedback).where(and(eq(feedback.workspaceId,workspaceId),isNull(feedback.deletedAt),isNull(feedback.mergedIntoId),eq(feedback.status,'shipped'),gte(feedback.shippedAt,since))).limit(20);
-    const base={period:{since:since.toISOString(),until:now.toISOString()},metrics,topClusters:clusters.slice(0,5),movers:[...clusters].sort((a,b)=>b.inputs.momentum-a.inputs.momentum).slice(0,3),newLensFingerprints:[...new Set(clusters.flatMap(cluster=>cluster.fingerprints))].slice(0,20),shipped};
+    const base={period:{since:since.toISOString(),until:periodEnd.toISOString()},metrics,topClusters:clusters.slice(0,5),movers:[...clusters].sort((a,b)=>b.inputs.momentum-a.inputs.momentum).slice(0,3),newLensFingerprints:[...new Set(clusters.flatMap(cluster=>cluster.fingerprints))].slice(0,20),shipped};
     const narratives=await Promise.all(base.topClusters.map(async cluster=>{
       const narrative=await generatePulseClusterNarrative({evidence:[{id:cluster.id,text:JSON.stringify({title:cluster.label.slice(0,160),score:cluster.score,inputs:cluster.inputs,members:cluster.members.slice(0,20).map(member=>({id:member.id,title:member.title.slice(0,160)}))}),numbers:Object.values(cluster.inputs)}]},request=>pulseCompletion(workspaceId,digestId,request.system,{...request.payload,validationErrors:request.errors}));
       return narrative;

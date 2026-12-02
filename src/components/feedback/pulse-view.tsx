@@ -370,7 +370,7 @@ export function PulseScreen({ data, error, busy, tab, onTabChange, onRetry, onCo
           <PopoverTrigger render={<Button variant="ghost" size="sm" className="text-[13px] text-muted-foreground"/>}>Settings</PopoverTrigger>
           <PopoverPopup align="end" className="w-76">
             <PopoverTitle className="text-[13px] font-medium">Pulse</PopoverTitle>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">Themes are rebuilt from requests, votes, comments and Lens reports every time Pulse refreshes. Digests are only written when you ask for one.</p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">Themes are rebuilt from requests, votes, comments and Lens reports every time Pulse refreshes. Once an AI provider is configured, a digest is written each week for this workspace, and on demand when you ask for one.</p>
             <label className="mt-3 flex items-center justify-between gap-3 text-[13px]">Process workspace feedback<Switch checked={data.enabled} disabled={busy} onCheckedChange={onConsent}/></label>
           </PopoverPopup>
         </Popover>
@@ -389,7 +389,7 @@ export function PulseScreen({ data, error, busy, tab, onTabChange, onRetry, onCo
 
         {data.entitled && !data.enabled && <div className="mx-auto max-w-md py-20 text-center">
           <h2 className="text-[13px] font-medium leading-5">Turn feedback into a weekly briefing</h2>
-          <p className="mt-1 text-[13px] leading-5 text-muted-foreground">Pulse groups this workspace&rsquo;s requests into themes, scores each one by demand, momentum and severity, and can write a digest from the result. It reads requests, votes, comments and Lens reports. Nothing reaches a model until you generate a digest.</p>
+          <p className="mt-1 text-[13px] leading-5 text-muted-foreground">Pulse groups this workspace&rsquo;s requests into themes, scores each one by demand, momentum and severity, and writes a weekly digest from the result, plus one whenever you ask. It reads requests, votes, comments and Lens reports. No model call is made while Pulse is off.</p>
           {data.canManage ? <Button className="mt-4" size="sm" disabled={busy} onClick={() => onConsent(true)}>{busy ? "Turning on…" : "Turn on Pulse"}</Button> : <p className="mt-3 text-xs leading-5 text-muted-foreground">Only workspace owners and admins can enable Pulse.</p>}
         </div>}
 

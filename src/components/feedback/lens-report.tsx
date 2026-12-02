@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { createLensReportAction } from "@/server/actions/lens";
+import { createLensReportAction, loadLensCaptureConfigAction } from "@/server/actions/lens";
 import { useProject } from "@/components/feedback/project-provider";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -43,6 +43,13 @@ export function LensReport({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = React.useState(publicUser?.email ?? "");
   const [consent, setConsent] = React.useState(true);
   const [error, setError] = React.useState("");
+  const [captureConfig, setCaptureConfig] = React.useState<{ enabled: boolean; maskSelectors: string[] } | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    void loadLensCaptureConfigAction(project.id).then(result => { if (active && result.ok) setCaptureConfig(result.data); }).catch(() => {});
+    return () => { active = false; };
+  }, [project.id]);
 
   React.useEffect(() => {
     const origin = hostOrigin();
@@ -62,9 +69,13 @@ export function LensReport({ onDone }: { onDone: () => void }) {
   }, []);
 
   function start() {
+    if (captureConfig && !captureConfig.enabled) {
+      setError("Visual bug reports are not enabled for this workspace.");
+      return;
+    }
     setError("");
     setPhase("picking");
-    postToHost({ type: "ent:lens-start" });
+    postToHost({ type: "ent:lens-start", maskSelectors: captureConfig?.maskSelectors ?? [] });
   }
 
   async function submit(event: React.FormEvent) {

@@ -11,7 +11,7 @@ import {requireFeature} from '@/server/features';
 import {runService, ServiceError} from '@/server/result';
 import {consumeRateLimit} from '@/server/rate-limit';
 import {readPulseClusters, refreshPulseClusters} from '@/server/pulse/data';
-import {enqueuePulseDigest, processPulseDigest} from '@/server/pulse/job';
+import {processPulseDigest, regeneratePulseDigest} from '@/server/pulse/job';
 
 async function authorize(workspaceId:string,role:'member'|'admin'){
   requireFeature('pulse');
@@ -48,7 +48,7 @@ export async function triggerPulseDigestAction(workspaceId:string){
   return runService(async()=>{
     const {wid,user}=await authorize(workspaceId,'admin');
     await consumeRateLimit('pulse:'+wid+':'+user.id,5,3600);
-    const id=await enqueuePulseDigest(wid);
+    const id=await regeneratePulseDigest(wid);
     await processPulseDigest(wid,id);
     return {id};
   });

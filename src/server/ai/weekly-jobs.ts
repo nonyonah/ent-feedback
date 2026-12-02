@@ -35,7 +35,7 @@ export async function processWeeklySummaries(){
   try{
    if(await pulseAllowed(p.workspaceId)){
     const digestId=await enqueuePulseDigest(p.workspaceId,now);
-    await processPulseDigest(p.workspaceId,digestId,now);
+    await processPulseDigest(p.workspaceId,digestId,now,end);
    }
   }catch(error){console.error('Pulse digest could not follow the weekly summary',{workspaceId:p.workspaceId,message:error instanceof Error?error.message.slice(0,120):'unknown'});}
  }catch{

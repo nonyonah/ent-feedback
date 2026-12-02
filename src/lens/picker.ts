@@ -44,11 +44,18 @@ export function lensSelector(element: Element) {
   return trimmed(parts.join(' > '), lensLimits.selector);
 }
 
-/** Visible text only, and never the value of a field. */
-export function lensText(element: Element) {
+/** Visible text only, never the value of a field, and never anything masked inside the element. */
+export function lensText(element: Element, maskSelectors: string[] = []) {
   if (INPUT_TAGS.has(element.tagName)) return '';
-  const text = trimmed(element.textContent ?? '', lensLimits.elementText);
-  return text.replace(/\s+/g, ' ');
+  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const parts: string[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!parent || parent.closest('script, style, textarea, option')) continue;
+    if (isSkippable(parent, maskSelectors)) continue;
+    if (node.nodeValue) parts.push(node.nodeValue);
+  }
+  return trimmed(parts.join(' '), lensLimits.elementText).replace(/\s+/g, ' ');
 }
 
 export function lensBox(element: Element): LensElementBox {
@@ -113,7 +120,7 @@ export function startPicker(options: { host: Host; maskSelectors?: string[]; onP
       return;
     }
     const element = target;
-    options.onPick({ selector: lensSelector(element), elementText: lensText(element), elementBox: lensBox(element) });
+    options.onPick({ selector: lensSelector(element), elementText: lensText(element, maskSelectors), elementBox: lensBox(element) });
   };
   const key = (event: KeyboardEvent) => {
     if (event.key !== 'Escape') return;

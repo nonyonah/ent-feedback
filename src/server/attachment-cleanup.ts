@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, eq, lt } from "drizzle-orm";
+import { and, asc, eq, lt, lte } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
-import { attachments, feedback, lensReports, rateLimits } from "@/server/db/schema";
+import { attachments, lensReports, rateLimits } from "@/server/db/schema";
 import { deleteImage } from "@/server/storage";
 import { getServerEnv } from "@/server/env";
 
@@ -69,7 +69,10 @@ export async function cleanExpiredLensReports(limit = 1) {
       counts.failed++;
       break;
     }
-    await db.delete(feedback).where(and(eq(feedback.id, claimed.feedbackId), eq(feedback.workspaceId, claimed.workspaceId)));
+    // The request and its conversation outlive the capture; only what the capture owned expires.
+    const [report]=await db.select({createdAt:lensReports.createdAt}).from(lensReports).where(eq(lensReports.id, claimed.id)).limit(1);
+    await db.delete(attachments).where(and(eq(attachments.workspaceId, claimed.workspaceId), eq(attachments.feedbackId, claimed.feedbackId), report ? lte(attachments.createdAt, report.createdAt) : undefined));
+    await db.delete(lensReports).where(eq(lensReports.id, claimed.id));
     counts.deleted++;
   }
   return counts;

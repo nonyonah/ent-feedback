@@ -7,6 +7,7 @@ import {
   lensNetworkFailures,
   lensPage,
   lensSubmission,
+  lensReporterKey,
 } from '../src/server/lens/reports';
 
 const base = {
@@ -15,6 +16,15 @@ const base = {
   pageUrl: 'https://app.example.com/checkout?token=secret&step=2#payment',
   viewport: { width: 1280, height: 800 },
 };
+
+test('Lens reporter keys are workspace scoped and unknown stays unknown', () => {
+  const key = lensReporterKey('workspace-a', {guestId:'guest-a'});
+  assert.match(key!, /^[a-f0-9]{64}$/);
+  assert.equal(key, lensReporterKey('workspace-a', {guestId:'guest-a'}));
+  assert.notEqual(key, lensReporterKey('workspace-b', {guestId:'guest-a'}));
+  assert.notEqual(key, lensReporterKey('workspace-a', {userId:'guest-a'}));
+  assert.equal(lensReporterKey('workspace-a', {}), null);
+});
 
 test('lens caps reject an oversized capture before it reaches a column', () => {
   assert.ok(lensSubmission.safeParse(base).success);

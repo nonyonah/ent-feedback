@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
+export function lensReporterKey(workspaceId: string, actor: {userId?: string | null; guestId?: string | null}) {
+  const identity = actor.userId ? 'user:' + actor.userId : actor.guestId ? 'guest:' + actor.guestId : null;
+  return identity ? createHash('sha256').update(workspaceId + ':' + identity).digest('hex') : null;
+}
+
 /**
  * Every bound here is enforced twice: once by this schema when a widget submits
  * and once by a column check in `lens_reports`, so a stored capture is small

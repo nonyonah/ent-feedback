@@ -936,6 +936,7 @@ export const workspaceAiSettings=pgTable('workspace_ai_settings',{
  workspaceId:uuid('workspace_id').primaryKey().references(()=>workspaces.id,{onDelete:'cascade'}),
  feedbackEnabled:boolean('feedback_enabled').notNull().default(false),
  githubEnabled:boolean('github_enabled').notNull().default(false),
+ pulseEnabled:boolean('pulse_enabled').notNull().default(false),
  updatedByUserId:uuid('updated_by_user_id').references(()=>users.id,{onDelete:'set null'}),...timestamps(),
 }).enableRLS();
 
@@ -1014,10 +1015,12 @@ export const lensReports=pgTable('lens_reports',{
  consoleErrors:jsonb('console_errors').$type<string[]>().notNull().default([]),
  networkFailures:jsonb('network_failures').$type<{method:string;path:string;status:number;durationMs:number}[]>().notNull().default([]),
  fingerprint:text('fingerprint').notNull(),
+ reporterKey:text('reporter_key'),
  consentTechnical:boolean('consent_technical').notNull().default(false),
  expiresAt:timestamp('expires_at',{withTimezone:true}).notNull(),
  ...timestamps(),
 },t=>[
+ unique('lens_reports_id_workspace_unique').on(t.id,t.workspaceId),
  foreignKey({name:'lens_reports_feedback_fk',columns:[t.feedbackId,t.workspaceId],foreignColumns:[feedback.id,feedback.workspaceId]}).onDelete('cascade'),
  index('lens_reports_workspace_created_at_idx').on(t.workspaceId,t.createdAt),
  index('lens_reports_workspace_fingerprint_idx').on(t.workspaceId,t.fingerprint),
@@ -1032,5 +1035,75 @@ export const lensReports=pgTable('lens_reports',{
  check('lens_reports_console_errors_check',sql`jsonb_typeof(${t.consoleErrors}) = 'array' and jsonb_array_length(${t.consoleErrors}) <= 20`),
  check('lens_reports_network_failures_check',sql`jsonb_typeof(${t.networkFailures}) = 'array' and jsonb_array_length(${t.networkFailures}) <= 20`),
  check('lens_reports_fingerprint_check',sql`length(${t.fingerprint}) = 64`),
+ check('lens_reports_reporter_key_check',sql`${t.reporterKey} is null or ${t.reporterKey} ~ '^[0-9a-f]{64}$'`),
 ]).enableRLS();
 
+export const pulseDuplicateHints=pgTable('pulse_duplicate_hint',{
+ workspaceId:uuid('workspace_id').notNull().references(()=>workspaces.id,{onDelete:'cascade'}),
+ sourceFeedbackId:uuid('source_feedback_id').notNull(),
+ targetFeedbackId:uuid('target_feedback_id').notNull(),
+ sourceUpdatedAt:timestamp('source_updated_at',{withTimezone:true,mode:'string'}).notNull(),
+ targetUpdatedAt:timestamp('target_updated_at',{withTimezone:true,mode:'string'}).notNull(),
+},t=>[
+ primaryKey({columns:[t.workspaceId,t.sourceFeedbackId,t.targetFeedbackId]}),
+ foreignKey({columns:[t.sourceFeedbackId,t.workspaceId],foreignColumns:[feedback.id,feedback.workspaceId]}).onDelete('cascade'),
+ foreignKey({columns:[t.targetFeedbackId,t.workspaceId],foreignColumns:[feedback.id,feedback.workspaceId]}).onDelete('cascade'),
+ check('pulse_duplicate_hint_not_self_check',sql`${t.sourceFeedbackId} <> ${t.targetFeedbackId}`),
+]).enableRLS();
+
+export const pulseClusters=pgTable('pulse_cluster',{
+ id:uuid('id').primaryKey().defaultRandom(),
+ workspaceId:uuid('workspace_id').notNull().references(()=>workspaces.id,{onDelete:'cascade'}),
+ fingerprint:text('fingerprint').notNull(),title:text('title').notNull(),...timestamps(),
+},t=>[unique('pulse_cluster_id_workspace_unique').on(t.id,t.workspaceId),unique('pulse_cluster_fingerprint_unique').on(t.workspaceId,t.fingerprint)]).enableRLS();
+
+export const pulseClusterMembers=pgTable('pulse_cluster_member',{
+ id:uuid('id').primaryKey().defaultRandom(),
+ workspaceId:uuid('workspace_id').notNull().references(()=>workspaces.id,{onDelete:'cascade'}),
+ clusterId:uuid('cluster_id').notNull(),feedbackId:uuid('feedback_id'),lensReportId:uuid('lens_report_id'),
+ createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
+},t=>[
+ foreignKey({columns:[t.clusterId,t.workspaceId],foreignColumns:[pulseClusters.id,pulseClusters.workspaceId]}).onDelete('cascade'),
+ foreignKey({columns:[t.feedbackId,t.workspaceId],foreignColumns:[feedback.id,feedback.workspaceId]}).onDelete('cascade'),
+ foreignKey({columns:[t.lensReportId,t.workspaceId],foreignColumns:[lensReports.id,lensReports.workspaceId]}).onDelete('cascade'),
+ check('pulse_cluster_member_source_check',sql`num_nonnulls(${t.feedbackId},${t.lensReportId}) = 1`),
+ unique('pulse_cluster_member_feedback_unique').on(t.workspaceId,t.clusterId,t.feedbackId),
+ unique('pulse_cluster_member_lens_unique').on(t.workspaceId,t.clusterId,t.lensReportId),
+]).enableRLS();
+
+export const pulseScoreSnapshots=pgTable('pulse_score_snapshot',{
+ id:uuid('id').primaryKey().defaultRandom(),
+ workspaceId:uuid('workspace_id').notNull().references(()=>workspaces.id,{onDelete:'cascade'}),
+ clusterId:uuid('cluster_id').notNull(),score:doublePrecision('score').notNull(),
+ inputs:jsonb('inputs').$type<Record<string,unknown>>().notNull(),
+ createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
+},t=>[foreignKey({columns:[t.clusterId,t.workspaceId],foreignColumns:[pulseClusters.id,pulseClusters.workspaceId]}).onDelete('cascade'),index('pulse_score_snapshot_cluster_created_idx').on(t.workspaceId,t.clusterId,t.createdAt)]).enableRLS();
+
+export const pulseDigests=pgTable('pulse_digest',{
+ id:uuid('id').primaryKey().defaultRandom(),
+ workspaceId:uuid('workspace_id').notNull().references(()=>workspaces.id,{onDelete:'cascade'}),
+ payload:jsonb('payload').$type<Record<string,unknown>>().notNull(),rendered:text('rendered').notNull().default(''),
+ promptVersion:text('prompt_version').notNull(),model:text('model').notNull(),
+ status:text('status').$type<'pending'|'completed'|'failed'>().notNull().default('pending'),...timestamps(),
+},t=>[unique('pulse_digest_id_workspace_unique').on(t.id,t.workspaceId),index('pulse_digest_workspace_created_idx').on(t.workspaceId,t.createdAt),check('pulse_digest_status_check',sql`${t.status} in ('pending','completed','failed')`)]).enableRLS();
+
+export const pulseOverrides=pgTable('pulse_override',{
+ workspaceId:uuid('workspace_id').notNull().references(()=>workspaces.id,{onDelete:'cascade'}),
+ clusterId:uuid('cluster_id').notNull(),effort:integer('effort').$type<1|2|3>().notNull().default(2),
+ blocking:boolean('blocking').notNull().default(false),...timestamps(),
+},t=>[primaryKey({columns:[t.workspaceId,t.clusterId]}),foreignKey({columns:[t.clusterId,t.workspaceId],foreignColumns:[pulseClusters.id,pulseClusters.workspaceId]}).onDelete('cascade'),check('pulse_override_effort_check',sql`${t.effort} in (1,2,3)`)]).enableRLS();
+
+export const pulseLlmLogs=pgTable('pulse_llm_log',{
+ id:uuid('id').primaryKey().defaultRandom(),
+ workspaceId:uuid('workspace_id').notNull().references(()=>workspaces.id,{onDelete:'cascade'}),
+ digestId:uuid('digest_id').notNull(),month:text('month').notNull(),tokens:integer('tokens').notNull(),
+ inputTokens:integer('input_tokens'),outputTokens:integer('output_tokens'),
+ status:text('status').$type<'reserved'|'completed'|'failed'>().notNull().default('reserved'),
+ model:text('model').notNull(),...timestamps(),
+},t=>[
+ foreignKey({columns:[t.digestId,t.workspaceId],foreignColumns:[pulseDigests.id,pulseDigests.workspaceId]}).onDelete('cascade'),
+ index('pulse_llm_log_workspace_month_idx').on(t.workspaceId,t.month),
+ check('pulse_llm_log_month_check',sql`${t.month} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
+ check('pulse_llm_log_tokens_check',sql`${t.tokens} >= 0 and (${t.inputTokens} is null or ${t.inputTokens} >= 0) and (${t.outputTokens} is null or ${t.outputTokens} >= 0)`),
+ check('pulse_llm_log_status_check',sql`${t.status} in ('reserved','completed','failed')`),
+]).enableRLS();

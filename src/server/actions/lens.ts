@@ -22,6 +22,7 @@ import {
   lensNetworkFailures,
   lensPage,
   lensSubmission,
+  lensReporterKey,
 } from '@/server/lens/reports';
 
 /**
@@ -78,6 +79,7 @@ export async function createLensReportAction(workspaceId: string, input: unknown
       await tx.insert(lensReports).values({
         workspaceId: wid,
         feedbackId: created.id,
+        reporterKey: lensReporterKey(wid, {userId:who.user?.id,guestId:who.guestId}),
         pageUrl: page.pageUrl,
         pagePath: page.pagePath,
         viewportW: value.viewport.width,
@@ -210,4 +212,3 @@ export async function saveLensSettingsAction(workspaceId: string, input: unknown
     return value;
   });
 }
-

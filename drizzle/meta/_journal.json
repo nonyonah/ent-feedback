@@ -330,6 +330,20 @@
       "when": 1796131640505,
       "tag": "0046_lens_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796209406919,
+      "tag": "0047_pulse_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796210768485,
+      "tag": "0048_pulse_duplicate_hints",
+      "breakpoints": true
     }
   ]
 }

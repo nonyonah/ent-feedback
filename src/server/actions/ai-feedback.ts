@@ -15,13 +15,15 @@ import {generateClassification} from '@/server/ai/classification';
 import {displayedVotes} from '@/server/services/displayed-votes';
 import {features} from '@/lib/features';
 import {generateWeeklySummary} from '@/server/ai/weekly-summary';
+import {pulseAllowed} from '@/server/pulse/job';
 
 export async function loadWeeklyFeedbackSummaryAction(workspaceId:string){
  return runService(async()=>{
   const wid=z.uuid().parse(workspaceId),user=await requireAppUser(),db=getDb();
   await requireWorkspaceRole(db,{workspaceId:wid,userId:user.id,minimumRole:'admin'});
   const [row]=await db.select().from(workspaceWeeklySummaries).where(and(eq(workspaceWeeklySummaries.workspaceId,wid),eq(workspaceWeeklySummaries.source,'metrics'))).orderBy(desc(workspaceWeeklySummaries.weekStart)).limit(1);
-  return row?{points:row.points,count:row.count,truncated:row.truncated,since:new Date(row.weekStart.getTime()-7*86400000).toISOString(),until:row.weekStart.toISOString()}:null;
+  if(!row)return null;
+  return {points:row.points,count:row.count,truncated:row.truncated,since:new Date(row.weekStart.getTime()-7*86400000).toISOString(),until:row.weekStart.toISOString(),pulse:await pulseAllowed(wid)};
  });
 }
 
@@ -78,6 +80,6 @@ export async function summarizeRecentFeedbackAction(workspaceId:string){
   await requireWorkspaceRole(db,{workspaceId:wid,userId:user.id,minimumRole:'admin'});
   await consumeRateLimit('summary:'+wid+':'+user.id,10,3600);
   const until=new Date(),since=new Date(until.getTime()-7*86400000);
-  return {...await generateWeeklySummary(wid,since,until),since:since.toISOString(),until:until.toISOString()};
+  return {...await generateWeeklySummary(wid,since,until),since:since.toISOString(),until:until.toISOString(),pulse:await pulseAllowed(wid)};
  });
 }

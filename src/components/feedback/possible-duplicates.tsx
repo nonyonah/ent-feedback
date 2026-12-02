@@ -19,7 +19,7 @@ export function PossibleDuplicates({workspaceId,id,title,onOpen,onMerged}:{works
  async function search(){
   if(busy)return;
   const key=workspaceId+':'+id;setBusy(true);setError('');
-  try{const result=await searchExistingFeedbackAction(workspaceId,title);if(scope.current!==key)return;if(!result.ok)throw Error(result.error.message);setMatches(result.data.filter(candidate=>candidate.id!==id));}
+  try{const result=await searchExistingFeedbackAction(workspaceId,title,id);if(scope.current!==key)return;if(!result.ok)throw Error(result.error.message);setMatches(result.data.filter(candidate=>candidate.id!==id));}
   catch(reason){if(scope.current===key)setError(reason instanceof Error?reason.message:'Could not find similar requests.');}
   finally{if(scope.current===key)setBusy(false);}
  }

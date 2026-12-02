@@ -1,0 +1,102 @@
+import 'server-only';
+import {randomUUID} from 'node:crypto';
+import {and, asc, eq, gte, isNull, lt, lte, sql} from 'drizzle-orm';
+import {z} from 'zod';
+import {getDb, type Queryable} from '@/server/db/client';
+import {feedback, jobs, pulseDigests, pulseLlmLogs, workspaceAiSettings} from '@/server/db/schema';
+import {getWorkspaceEntitlements} from '@/server/billing/access';
+import {features} from '@/lib/features';
+import {getServerEnv} from '@/server/env';
+import {jsonCompletion} from '@/server/ai/json-completion';
+import {refreshPulseClusters} from './data';
+import {generatePulseClusterNarrative} from './narrative';
+import {pulseBudgetAllows, pulseReservation} from './budget';
+import {generateWeeklySummary, mondayUtc} from '@/server/ai/weekly-summary';
+
+const type='pulse_digest';
+const jobPayload=z.object({workspaceId:z.uuid(),digestId:z.uuid()}).strict();
+
+export async function pulseAllowed(workspaceId:string,db:Queryable=getDb()){
+  if(!features.pulse)return false;
+  const [setting]=await db.select({enabled:workspaceAiSettings.pulseEnabled}).from(workspaceAiSettings).where(eq(workspaceAiSettings.workspaceId,workspaceId));
+  return Boolean(setting?.enabled&&(await getWorkspaceEntitlements(workspaceId,db)).canPulse);
+}
+
+export async function enqueuePulseDigest(workspaceId:string,now=new Date()){
+  return getDb().transaction(async tx=>{
+    await tx.select().from(workspaceAiSettings).where(eq(workspaceAiSettings.workspaceId,workspaceId)).for('update');
+    if(!await pulseAllowed(workspaceId,tx))throw Error('Pulse is not enabled for this workspace.');
+    const dedupeKey='pulse:'+workspaceId+':'+mondayUtc(now).toISOString();
+    const [existing]=await tx.select().from(jobs).where(and(sql`${jobs.payload}->>'workspaceId' = ${workspaceId}`,eq(jobs.type,type),eq(jobs.dedupeKey,dedupeKey))).limit(1);
+    if(existing)return jobPayload.parse(existing.payload).digestId;
+    const id=randomUUID();
+    await tx.insert(pulseDigests).values({id,workspaceId,payload:{},rendered:'',promptVersion:'pulse-v1',model:'template'});
+    await tx.insert(jobs).values({type,dedupeKey,payload:{workspaceId,digestId:id},runAt:now});
+    return id;
+  });
+}
+
+async function pulseCompletion(workspaceId:string,digestId:string,system:string,payload:unknown){
+  const env=getServerEnv();
+  if(!env.AI_BASE_URL||!env.AI_API_KEY||!env.AI_MODEL)throw Error('AI provider unavailable');
+  const model=env.AI_MODEL,month=new Date().toISOString().slice(0,7);
+  const tokens=pulseReservation({system,payload});
+  const reservation=await getDb().transaction(async tx=>{
+    await tx.select().from(workspaceAiSettings).where(eq(workspaceAiSettings.workspaceId,workspaceId)).for('update');
+    if(!await pulseAllowed(workspaceId,tx))throw Error('Pulse consent is disabled');
+    const [used]=await tx.select({tokens:sql<number>`coalesce(sum(${pulseLlmLogs.tokens}),0)::int`}).from(pulseLlmLogs).where(and(eq(pulseLlmLogs.workspaceId,workspaceId),eq(pulseLlmLogs.month,month)));
+    if(!pulseBudgetAllows(used?.tokens??0,tokens))throw Error('Pulse monthly token cap reached');
+    const [row]=await tx.insert(pulseLlmLogs).values({workspaceId,digestId,month,tokens,model,status:'reserved'}).returning({id:pulseLlmLogs.id});
+    return row.id;
+  });
+  try{
+    const result=await jsonCompletion(system,payload);
+    await getDb().update(pulseLlmLogs).set({status:'completed',updatedAt:new Date()}).where(and(eq(pulseLlmLogs.workspaceId,workspaceId),eq(pulseLlmLogs.id,reservation)));
+    return JSON.stringify(result);
+  }catch(error){
+    await getDb().update(pulseLlmLogs).set({status:'failed',updatedAt:new Date()}).where(and(eq(pulseLlmLogs.workspaceId,workspaceId),eq(pulseLlmLogs.id,reservation)));
+    throw error;
+  }
+}
+
+export async function processPulseDigest(workspaceId:string,digestId:string,now=new Date()){
+  if(!await pulseAllowed(workspaceId))return;
+  const db=getDb();
+  const scope=and(sql`${jobs.payload}->>'workspaceId' = ${workspaceId}`,sql`${jobs.payload}->>'digestId' = ${digestId}`,eq(jobs.type,type));
+  const [job]=await db.transaction(async tx=>{
+    const expired=and(scope,eq(jobs.status,'running'),lt(jobs.lockedAt,new Date(now.getTime()-10*60000)));
+    await tx.update(jobs).set({status:'failed',lockedAt:null,lastError:'Pulse lease expired',updatedAt:now}).where(and(expired,sql`${jobs.attempts}>=${jobs.maxAttempts}`));
+    await tx.update(jobs).set({status:'pending',lockedAt:null,updatedAt:now}).where(and(expired,sql`${jobs.attempts}<${jobs.maxAttempts}`));
+    const [next]=await tx.select().from(jobs).where(and(scope,eq(jobs.status,'pending'),lte(jobs.runAt,now),sql`${jobs.attempts}<${jobs.maxAttempts}`)).orderBy(asc(jobs.runAt)).limit(1).for('update',{skipLocked:true});
+    if(!next)return [];
+    return tx.update(jobs).set({status:'running',attempts:next.attempts+1,lockedAt:now,updatedAt:now}).where(and(scope,eq(jobs.id,next.id))).returning();
+  });
+  if(!job)return;
+  const lease=and(scope,eq(jobs.id,job.id),eq(jobs.status,'running'),eq(jobs.attempts,job.attempts),eq(jobs.lockedAt,now));
+  try{
+    const clusters=await refreshPulseClusters(workspaceId,now);
+    const since=new Date(now.getTime()-7*86400000);
+    const metrics=await generateWeeklySummary(workspaceId,since,now);
+    const shipped=await db.select({id:feedback.id,title:feedback.title}).from(feedback).where(and(eq(feedback.workspaceId,workspaceId),isNull(feedback.deletedAt),isNull(feedback.mergedIntoId),eq(feedback.status,'shipped'),gte(feedback.shippedAt,since))).limit(20);
+    const base={period:{since:since.toISOString(),until:now.toISOString()},metrics,topClusters:clusters.slice(0,5),movers:[...clusters].sort((a,b)=>b.inputs.momentum-a.inputs.momentum).slice(0,3),newLensFingerprints:[...new Set(clusters.flatMap(cluster=>cluster.fingerprints))].slice(0,20),shipped};
+    const narratives=await Promise.all(base.topClusters.map(async cluster=>{
+      const narrative=await generatePulseClusterNarrative({evidence:[{id:cluster.id,text:JSON.stringify({title:cluster.label.slice(0,160),score:cluster.score,inputs:cluster.inputs,members:cluster.members.slice(0,20).map(member=>({id:member.id,title:member.title.slice(0,160)}))}),numbers:Object.values(cluster.inputs)}]},request=>pulseCompletion(workspaceId,digestId,request.system,{...request.payload,validationErrors:request.errors}));
+      return narrative;
+    }));
+    const payload={...base,narratives:base.topClusters.map((cluster,index)=>({clusterId:cluster.id,label:narratives[index].narrative?.label??null,explanation:narratives[index].narrative?.explanation??[],source:narratives[index].source}))};
+    const generated=narratives.some(narrative=>narrative.source==='completion');
+    const sections=narratives.map(narrative=>[narrative.narrative?.label,...(narrative.narrative?.explanation??[])].filter(Boolean).join('\n'));
+    const rendered=[...metrics.points,...sections,payload.shipped.length?'Shipped: '+payload.shipped.map(post=>post.title.slice(0,160)).join('; '):'No shipped items this week.'].join('\n\n');
+    await db.transaction(async tx=>{
+      const [active]=await tx.select({id:jobs.id}).from(jobs).where(lease).for('update');
+      if(!active)return;
+      if(!await pulseAllowed(workspaceId,tx))throw Error('Pulse consent disabled before completion');
+      await tx.update(pulseDigests).set({payload,rendered,status:'completed',model:generated?getServerEnv().AI_MODEL??'template':'template',updatedAt:new Date()}).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.id,digestId)));
+      await tx.update(jobs).set({status:'succeeded',lockedAt:null,lastError:null,updatedAt:new Date()}).where(lease);
+    });
+  }catch{
+    const failed=job.attempts>=job.maxAttempts;
+    await db.update(jobs).set({status:failed?'failed':'pending',lockedAt:null,lastError:'Pulse digest could not complete',runAt:new Date(Date.now()+Math.min(3600,30*2**(job.attempts-1))*1000),updatedAt:new Date()}).where(lease);
+    if(failed)await db.update(pulseDigests).set({status:'failed',updatedAt:new Date()}).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.id,digestId)));
+  }
+}

@@ -1,5 +1,5 @@
 import 'server-only';
-import {and,desc,eq,gte,inArray,isNull} from 'drizzle-orm';
+import {and,desc,eq,gte,inArray,isNull,lt,sql} from 'drizzle-orm';
 import {getDb} from '@/server/db/client';
 import {getServerEnv} from '@/server/env';
 import {integrationConnections,pulseDigests,users,workspaceAiSettings,workspaceMembers,workspaces} from '@/server/db/schema';
@@ -65,7 +65,7 @@ export type PulseDeliveryTools={postToSlack:typeof slackApi;sendEmail:typeof sen
 
 export async function deliverPulseDigest(workspaceId:string,digestId:string,{now=new Date(),tools}:{now?:Date;tools?:Partial<PulseDeliveryTools>}={}):Promise<PulseDigestDelivery>{
   const db=getDb();
-  const [digest]=await db.update(pulseDigests).set({deliveredAt:now,updatedAt:now}).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.id,digestId),eq(pulseDigests.status,'completed'),isNull(pulseDigests.deliveredAt))).returning({id:pulseDigests.id,payload:pulseDigests.payload});
+  const [digest]=await db.update(pulseDigests).set({deliveredAt:now,deliveryAttempts:sql`${pulseDigests.deliveryAttempts} + 1`,updatedAt:now}).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.id,digestId),eq(pulseDigests.status,'completed'),isNull(pulseDigests.deliveredAt))).returning({id:pulseDigests.id,payload:pulseDigests.payload});
   if(!digest)return 'skipped';
   const release=()=>db.update(pulseDigests).set({deliveredAt:null,updatedAt:new Date()}).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.id,digestId)));
   const deliveryTools={postToSlack:tools?.postToSlack??slackApi,sendEmail:tools?.sendEmail??sendPulseDigestEmail};
@@ -79,12 +79,14 @@ export async function deliverPulseDigest(workspaceId:string,digestId:string,{now
   }
 }
 
+export const deliveryAttemptLimit=24;
+
 export async function deliverPendingPulseDigests(limit=2){
   const db=getDb();
   const rows=await db.select({id:pulseDigests.id,workspaceId:pulseDigests.workspaceId}).from(pulseDigests)
     .innerJoin(workspaceAiSettings,and(eq(workspaceAiSettings.workspaceId,pulseDigests.workspaceId),eq(workspaceAiSettings.pulseEnabled,true)))
-    .where(and(eq(pulseDigests.status,'completed'),isNull(pulseDigests.deliveredAt),gte(pulseDigests.createdAt,new Date(Date.now()-30*86400000))))
-    .orderBy(pulseDigests.createdAt).limit(Math.max(1,Math.min(5,limit)));
+    .where(and(eq(pulseDigests.status,'completed'),isNull(pulseDigests.deliveredAt),lt(pulseDigests.deliveryAttempts,deliveryAttemptLimit),gte(pulseDigests.createdAt,new Date(Date.now()-30*86400000))))
+    .orderBy(pulseDigests.deliveryAttempts,pulseDigests.createdAt).limit(Math.max(1,Math.min(5,limit)));
   let delivered=0;
   for(const row of rows)if(await deliverPulseDigest(row.workspaceId,row.id)!=='skipped')delivered++;
   return delivered;

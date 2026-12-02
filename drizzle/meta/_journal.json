@@ -372,6 +372,13 @@
       "when": 1796225145171,
       "tag": "0052_pulse_embeddings",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796226285756,
+      "tag": "0053_pulse_digest_delivery_attempts",
+      "breakpoints": true
     }
   ]
 }

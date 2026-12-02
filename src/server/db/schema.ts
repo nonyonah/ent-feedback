@@ -1087,7 +1087,7 @@ export const pulseDigests=pgTable('pulse_digest',{
  workspaceId:uuid('workspace_id').notNull().references(()=>workspaces.id,{onDelete:'cascade'}),
  payload:jsonb('payload').$type<Record<string,unknown>>().notNull(),rendered:text('rendered').notNull().default(''),
  promptVersion:text('prompt_version').notNull(),model:text('model').notNull(),
- status:text('status').$type<'pending'|'completed'|'failed'>().notNull().default('pending'),deliveredAt:timestamp('delivered_at',{withTimezone:true}),...timestamps(),
+ status:text('status').$type<'pending'|'completed'|'failed'>().notNull().default('pending'),deliveredAt:timestamp('delivered_at',{withTimezone:true}),deliveryAttempts:integer('delivery_attempts').notNull().default(0),...timestamps(),
 },t=>[unique('pulse_digest_id_workspace_unique').on(t.id,t.workspaceId),index('pulse_digest_workspace_created_idx').on(t.workspaceId,t.createdAt),check('pulse_digest_status_check',sql`${t.status} in ('pending','completed','failed')`)]).enableRLS();
 
 const vector=customType<{data:number[];driverData:string}>({dataType:()=>'vector(1536)',toDriver:(value)=>'['+value.join(',')+']',fromDriver:(value)=>value.replace(/^\[/,'').replace(/\]$/,'').split(',').filter(Boolean).map(Number)});

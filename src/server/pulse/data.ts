@@ -19,7 +19,7 @@ export async function refreshPulseClusters(workspaceId:string, now=new Date()) {
     const labels=await tx.select().from(feedbackTags).where(and(eq(feedbackTags.workspaceId,workspaceId),inArray(feedbackTags.feedbackId,ids)));
     const reports=await tx.select().from(lensReports).where(and(eq(lensReports.workspaceId,workspaceId),inArray(lensReports.feedbackId,ids),sql`${lensReports.expiresAt} > ${now}`));
     const ballots=await tx.select({feedbackId:votes.feedbackId,userId:votes.userId,guestId:votes.guestActorId,createdAt:votes.createdAt}).from(votes).where(and(eq(votes.workspaceId,workspaceId),inArray(votes.feedbackId,ids)));
-    const replies=await tx.select({feedbackId:comments.feedbackId,userId:comments.authorUserId,email:comments.guestEmail}).from(comments).where(and(eq(comments.workspaceId,workspaceId),inArray(comments.feedbackId,ids),isNull(comments.deletedAt)));
+    const replies=await tx.select({feedbackId:comments.feedbackId,userId:comments.authorUserId,guestId:comments.guestActorId,email:comments.guestEmail}).from(comments).where(and(eq(comments.workspaceId,workspaceId),inArray(comments.feedbackId,ids),isNull(comments.deletedAt)));
     const previous=await tx.select().from(pulseClusters).where(eq(pulseClusters.workspaceId,workspaceId));
     const members=await tx.select().from(pulseClusterMembers).where(eq(pulseClusterMembers.workspaceId,workspaceId));
     const overrides=await tx.select().from(pulseOverrides).where(eq(pulseOverrides.workspaceId,workspaceId));
@@ -37,7 +37,7 @@ export async function refreshPulseClusters(workspaceId:string, now=new Date()) {
       const distinct=(values:(string|null)[])=>new Set(values.filter((value):value is string=>Boolean(value))).size;
       const last14=selectedVotes.filter(row=>row.createdAt>=new Date(now.getTime()-14*86400000)&&row.createdAt<now);
       const prev14=selectedVotes.filter(row=>row.createdAt>=new Date(now.getTime()-28*86400000)&&row.createdAt<new Date(now.getTime()-14*86400000));
-      const scored=scorePulse({uniqueVoters:distinct(selectedVotes.map(voter)),uniqueCommenters:distinct(selectedComments.map(row=>row.userId?'u:'+row.userId:row.email?'e:'+row.email.toLowerCase():null)),uniqueLensReporters:distinct(selectedReports.map(row=>row.reporterKey)),last14:last14.length,prev14:prev14.length,effort:override?.effort??2,severity:override?.blocking?'blocking':selectedReports.some(row=>row.consoleErrors.length||row.networkFailures.length)?'lens-evidence':'default'});
+      const scored=scorePulse({uniqueVoters:distinct(selectedVotes.map(voter)),uniqueCommenters:distinct(selectedComments.map(row=>row.userId?'u:'+row.userId:row.guestId?'g:'+row.guestId:row.email?'e:'+row.email.toLowerCase():null)),uniqueLensReporters:distinct(selectedReports.map(row=>row.reporterKey)),last14:last14.length,prev14:prev14.length,effort:override?.effort??2,severity:override?.blocking?'blocking':selectedReports.some(row=>row.consoleErrors.length||row.networkFailures.length)?'lens-evidence':'default'});
       const inputs={uniqueVoters:scored.inputs.uniqueVoters,uniqueCommenters:scored.inputs.uniqueCommenters,uniqueLensReporters:scored.inputs.uniqueLensReporters,last14:scored.inputs.last14,prev14:scored.inputs.prev14,demand:scored.demand,momentum:scored.momentum,severity:scored.severity,segment:scored.segment,effort:scored.effort,blocking:override?.blocking?1:0,priority:scored.priority};
       const title=selected[0].title.slice(0,160);
       const fingerprint=createHash('sha256').update(group.memberIds.join(':')).digest('hex');

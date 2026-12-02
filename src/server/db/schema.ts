@@ -366,6 +366,7 @@ export const comments = pgTable(
     authorUserId: uuid("author_user_id").references(() => users.id, { onDelete: "set null" }),
     guestName: text("guest_name"),
     guestEmail: text("guest_email"),
+    guestActorId: uuid("guest_actor_id"),
     body: text("body").notNull(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps(),

@@ -115,11 +115,13 @@ export function startPicker(options: { host: Host; maskSelectors?: string[]; onP
     if (stop()) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!target) {
+    const element = target
+      ?? (event.target instanceof Element ? event.target : null)
+      ?? host.document.elementFromPoint(event.clientX, event.clientY);
+    if (!(element instanceof Element) || isSkippable(element, maskSelectors)) {
       options.onCancel();
       return;
     }
-    const element = target;
     options.onPick({ selector: lensSelector(element), elementText: lensText(element, maskSelectors), elementBox: lensBox(element) });
   };
   const key = (event: KeyboardEvent) => {

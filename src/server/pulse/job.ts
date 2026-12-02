@@ -51,6 +51,25 @@ export async function regeneratePulseDigest(workspaceId:string,now=new Date()){
   });
 }
 
+/** Drains due digest jobs, including retries the weekly stage left parked. */
+export async function processPendingPulseDigests(limit=1){
+  const now=new Date(),db=getDb(),batch=Math.max(1,Math.min(5,limit));
+  const due=await db.select({id:jobs.id,payload:jobs.payload}).from(jobs)
+    .where(and(eq(jobs.type,type),eq(jobs.status,'pending'),lte(jobs.runAt,now),sql`${jobs.attempts}<${jobs.maxAttempts}`))
+    .orderBy(asc(jobs.runAt),asc(jobs.id)).limit(batch);
+  let processed=0;
+  for(const row of due){
+    const {workspaceId,digestId}=jobPayload.parse(row.payload);
+    if(!await pulseAllowed(workspaceId)){
+      await db.update(jobs).set({status:'failed',lastError:'Pulse is not enabled for this workspace',updatedAt:now}).where(eq(jobs.id,row.id));
+      continue;
+    }
+    await processPulseDigest(workspaceId,digestId,now);
+    processed++;
+  }
+  return {processed};
+}
+
 async function pulseCompletion(workspaceId:string,digestId:string,system:string,payload:unknown){
   const env=getServerEnv();
   if(!env.AI_BASE_URL||!env.AI_API_KEY||!env.AI_MODEL)throw Error('AI provider unavailable');

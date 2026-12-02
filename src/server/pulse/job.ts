@@ -12,6 +12,7 @@ import {refreshPulseClusters} from './data';
 import {generatePulseClusterNarrative} from './narrative';
 import {pulseBudgetAllows, pulseReservation} from './budget';
 import {generateWeeklySummary, mondayUtc} from '@/server/ai/weekly-summary';
+import {deliverPulseDigest} from './deliver';
 
 const type='pulse_digest';
 const jobPayload=z.object({workspaceId:z.uuid(),digestId:z.uuid(),periodEnd:z.iso.datetime().optional()}).strict();
@@ -131,6 +132,7 @@ export async function processPulseDigest(workspaceId:string,digestId:string,now=
       await tx.update(pulseDigests).set({payload,rendered,status:'completed',model:generated?getServerEnv().AI_MODEL??'template':'template',updatedAt:new Date()}).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.id,digestId)));
       await tx.update(jobs).set({status:'succeeded',lockedAt:null,lastError:null,updatedAt:new Date()}).where(lease);
     });
+    await deliverPulseDigest(workspaceId,digestId);
   }catch{
     const failed=job.attempts>=job.maxAttempts;
     await db.update(jobs).set({status:failed?'failed':'pending',lockedAt:null,lastError:'Pulse digest could not complete',runAt:new Date(Date.now()+Math.min(3600,30*2**(job.attempts-1))*1000),updatedAt:new Date()}).where(lease);

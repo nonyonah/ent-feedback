@@ -146,7 +146,7 @@
   // only ever receives the result. Nothing is read until the visitor asks.
   let lensState = "idle";
   function postToFrame(message) { if (frame.contentWindow) frame.contentWindow.postMessage(message, origin); }
-  function stopLens(reason) { lensState = "idle"; postToFrame({type:"ent:lens-cancelled",reason:reason}); }
+  function stopLens(reason) { lensState = "idle"; setOpen(true, true); postToFrame({type:"ent:lens-cancelled",reason:reason}); }
   function loadLens() {
     if (window.__entLens || document.querySelector("script[data-ent-lens]")) return;
     const tag = document.createElement("script");
@@ -169,8 +169,8 @@
       api.start({
         release: typeof request?.release === "string" ? request.release.slice(0, 64) : lensRelease,
         maskSelectors: masks,
-        onCaptured: capture => { lensState = "idle"; postToFrame(Object.assign({type:"ent:lens-captured"}, capture)); },
-        onCancel: () => { lensState = "idle"; postToFrame({type:"ent:lens-cancelled"}); }
+        onCaptured: capture => { lensState = "idle"; setOpen(true, true); postToFrame(Object.assign({type:"ent:lens-captured"}, capture)); },
+        onCancel: () => stopLens()
       });
     })();
   }

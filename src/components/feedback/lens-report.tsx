@@ -8,7 +8,8 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Input } from "@/components/ui/input";
 import { CameraIcon, CheckIcon, XIcon } from "@/components/icons";
-import type { LensCapture } from "@/lens/protocol";
+import { validCapture, type LensCapture } from "@/lens/protocol";
+import { visitorToken } from "@/lib/visitor-token";
 
 function hostOrigin() {
   try {
@@ -50,7 +51,7 @@ export function LensReport({ onDone }: { onDone: () => void }) {
       if (event.data.type === "ent:lens-cancelled") {
         setPhase(current => (current === "picking" ? "idle" : current));
       }
-      if (event.data.type === "ent:lens-captured") {
+      if (event.data.type === "ent:lens-captured" && validCapture(event.data)) {
         const payload = event.data as LensCapture & { type: string };
         setCapture({ ...payload });
         setPhase("captured");
@@ -63,7 +64,7 @@ export function LensReport({ onDone }: { onDone: () => void }) {
   function start() {
     setError("");
     setPhase("picking");
-    postToHost({ type: "ent:lens-start", release: document.documentElement.dataset.release ?? "" });
+    postToHost({ type: "ent:lens-start" });
   }
 
   async function submit(event: React.FormEvent) {
@@ -95,7 +96,7 @@ export function LensReport({ onDone }: { onDone: () => void }) {
       email: email.trim() || undefined,
       imageData: consent ? capture.image : undefined,
       consentTechnical: consent,
-    });
+    }, visitorToken(project.id));
     if (!result.ok) {
       setPhase("captured");
       setError(result.error.message);

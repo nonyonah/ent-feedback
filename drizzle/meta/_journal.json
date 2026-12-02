@@ -344,6 +344,13 @@
       "when": 1796210768485,
       "tag": "0048_pulse_duplicate_hints",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796222485426,
+      "tag": "0049_strong_bloodscream",
+      "breakpoints": true
     }
   ]
 }

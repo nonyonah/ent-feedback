@@ -1010,6 +1010,7 @@ export const lensReports=pgTable('lens_reports',{
  userAgent:text('user_agent'),
  selector:text('selector'),
  elementText:text('element_text'),
+ screenshotKey:text('screenshot_key'),
  elementBox:jsonb('element_box').$type<{x:number;y:number;width:number;height:number}>(),
  release:text('release'),
  consoleErrors:jsonb('console_errors').$type<string[]>().notNull().default([]),

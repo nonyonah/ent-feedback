@@ -79,6 +79,7 @@ export async function createLensReportAction(workspaceId: string, input: unknown
         .returning({ id: feedback.id });
       await publishActivity(tx, { type: 'new_feedback', workspaceId: wid, feedbackId: created.id, actorId: who.user?.id, eventId: created.id });
       await tx.insert(lensReports).values({
+        screenshotKey: upload?.key ?? null,
         workspaceId: wid,
         feedbackId: created.id,
         reporterKey: lensReporterKey(wid, {userId:who.user?.id,guestId:who.guestId}),

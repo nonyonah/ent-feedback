@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, like, lt } from "drizzle-orm";
+import { and, asc, eq, lt } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
 import { attachments, lensReports, rateLimits } from "@/server/db/schema";
 import { deleteImage } from "@/server/storage";
@@ -45,34 +45,34 @@ export async function cleanExpiredAttachments(limit = 10) {
 }
 
 /**
- * A Lens report past its retention window takes its screenshot with it: the
- * storage object first, then the feedback row, whose cascade removes the report
- * and any attachment rows. A failed storage delete keeps everything for the next
- * run so no storage key is ever orphaned.
+ * A Lens report past its retention window takes the screenshot it captured with
+ * it, and nothing else. The request, its conversation and any other capture that
+ * merged into it keep their own lifetimes. A failed storage delete keeps the
+ * report for the next run so no object is ever orphaned.
  */
 export async function cleanExpiredLensReports(limit = 1) {
   const db = getDb();
   const counts = { deleted: 0, failed: 0 };
   for (let i = 0; i < Math.min(10, Math.max(1, limit)); i++) {
     const claimed = await db.transaction(async tx => {
-      const [row] = await tx.select({ id: lensReports.id, feedbackId: lensReports.feedbackId, workspaceId: lensReports.workspaceId })
+      const [row] = await tx.select({ id: lensReports.id, feedbackId: lensReports.feedbackId, workspaceId: lensReports.workspaceId, screenshotKey: lensReports.screenshotKey })
         .from(lensReports).where(lt(lensReports.expiresAt, new Date()))
         .orderBy(asc(lensReports.expiresAt), asc(lensReports.id)).limit(1).for("update", { skipLocked: true });
       return row ?? null;
     });
     if (!claimed) break;
-    // The capture stores its screenshot under a per-workspace lens/ prefix, which
-    // survives merges that move attachments onto another request.
-    const owned=and(eq(attachments.workspaceId, claimed.workspaceId), eq(attachments.feedbackId, claimed.feedbackId), like(attachments.storageKey, 'lens/'+claimed.workspaceId+'/%'));
-    const files = await db.select({ storageKey: attachments.storageKey }).from(attachments).where(owned);
-    try {
-      for (const file of files) await deleteImage(file.storageKey);
-    } catch {
-      counts.failed++;
-      break;
+    if (claimed.screenshotKey) {
+      try {
+        await deleteImage(claimed.screenshotKey);
+      } catch {
+        counts.failed++;
+        break;
+      }
+      // Only the object this report captured expires with it. A merge can move
+      // another capture's screenshot onto the same request, and that one keeps
+      // its own retention window.
+      await db.delete(attachments).where(and(eq(attachments.workspaceId, claimed.workspaceId), eq(attachments.feedbackId, claimed.feedbackId), eq(attachments.storageKey, claimed.screenshotKey)));
     }
-    // The request and its conversation outlive the capture; only what the capture owned expires.
-    await db.delete(attachments).where(owned);
     await db.delete(lensReports).where(eq(lensReports.id, claimed.id));
     counts.deleted++;
   }

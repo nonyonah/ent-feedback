@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, lt, lte } from "drizzle-orm";
+import { and, asc, eq, like, lt } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
 import { attachments, lensReports, rateLimits } from "@/server/db/schema";
 import { deleteImage } from "@/server/storage";
@@ -61,8 +61,9 @@ export async function cleanExpiredLensReports(limit = 1) {
       return row ?? null;
     });
     if (!claimed) break;
-    const [report]=await db.select({createdAt:lensReports.createdAt}).from(lensReports).where(eq(lensReports.id, claimed.id)).limit(1);
-    const owned=and(eq(attachments.workspaceId, claimed.workspaceId), eq(attachments.feedbackId, claimed.feedbackId), report ? lte(attachments.createdAt, report.createdAt) : undefined);
+    // The capture stores its screenshot under a per-workspace lens/ prefix, which
+    // survives merges that move attachments onto another request.
+    const owned=and(eq(attachments.workspaceId, claimed.workspaceId), eq(attachments.feedbackId, claimed.feedbackId), like(attachments.storageKey, 'lens/'+claimed.workspaceId+'/%'));
     const files = await db.select({ storageKey: attachments.storageKey }).from(attachments).where(owned);
     try {
       for (const file of files) await deleteImage(file.storageKey);

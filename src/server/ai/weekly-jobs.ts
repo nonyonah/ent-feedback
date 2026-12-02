@@ -25,7 +25,6 @@ export async function processWeeklySummaries(){
  try{
   const p=payload.parse(job.payload),end=new Date(p.weekStart),start=new Date(end.getTime()-7*86400000);
   const summary=await generateWeeklySummary(p.workspaceId,start,end);
-  await processPendingPulseDigests(1);
   await db.transaction(async tx=>{
    const [active]=await tx.select({id:jobs.id}).from(jobs).where(lease).for('update');if(!active)return;
    const [workspace]=await tx.select({id:workspaces.id}).from(workspaces).where(eq(workspaces.id,p.workspaceId)).for('update');
@@ -33,9 +32,10 @@ export async function processWeeklySummaries(){
    await tx.update(jobs).set({status:'succeeded',lockedAt:null,lastError:null,updatedAt:new Date()}).where(lease);
   });
   // A workspace with Pulse on gets the deeper digest for the same week; the summary above stands on its own.
+  try{await processPendingPulseDigests(1);}catch{}
   try{
    if(await pulseAllowed(p.workspaceId)){
-    const digestId=await enqueuePulseDigest(p.workspaceId,now);
+    const digestId=await enqueuePulseDigest(p.workspaceId,now,end);
     await processPulseDigest(p.workspaceId,digestId,now,end);
    }
   }catch(error){console.error('Pulse digest could not follow the weekly summary',{workspaceId:p.workspaceId,message:error instanceof Error?error.message.slice(0,120):'unknown'});}

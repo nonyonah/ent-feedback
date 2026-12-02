@@ -4,6 +4,6 @@ export const features = {
   customDomains: false,
   teams: true,
   feedbackAi: false,
-  lens: false,
+  lens: process.env.NEXT_PUBLIC_LENS_ENABLED === 'true',
 } as const;
 export type Feature = keyof typeof features;

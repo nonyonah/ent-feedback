@@ -1,0 +1,166 @@
+"use client";
+
+import * as React from "react";
+import { createLensReportAction } from "@/server/actions/lens";
+import { useProject } from "@/components/feedback/project-provider";
+import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { ErrorNotice } from "@/components/ui/error-notice";
+import { Input } from "@/components/ui/input";
+import { CameraIcon, CheckIcon, XIcon } from "@/components/icons";
+import type { LensCapture } from "@/lens/protocol";
+
+function hostOrigin() {
+  try {
+    return document.referrer ? new URL(document.referrer).origin : "";
+  } catch {
+    return "";
+  }
+}
+
+function postToHost(message: object) {
+  const origin = hostOrigin();
+  if (!origin || window.parent === window) return;
+  window.parent.postMessage(message, origin);
+}
+
+function titleFrom(description: string) {
+  const line = description.trim().split(/[\n.!?]/)[0]?.trim() ?? "";
+  return line.slice(0, 120) || "Visual bug report";
+}
+
+/**
+ * The Lens report, inside the widget iframe. The host page owns the picker and
+ * the capture; this form only asks for it, shows what came back, and sends the
+ * description with as much technical detail as the visitor agreed to share.
+ */
+export function LensReport({ onDone }: { onDone: () => void }) {
+  const { project, activeBoard, publicUser } = useProject();
+  const [phase, setPhase] = React.useState<"idle" | "picking" | "captured" | "sending" | "done">("idle");
+  const [capture, setCapture] = React.useState<LensCapture | null>(null);
+  const [description, setDescription] = React.useState("");
+  const [email, setEmail] = React.useState(publicUser?.email ?? "");
+  const [consent, setConsent] = React.useState(true);
+  const [error, setError] = React.useState("");
+
+  React.useEffect(() => {
+    const origin = hostOrigin();
+    const handler = (event: MessageEvent) => {
+      if (!origin || event.origin !== origin || event.source !== window.parent || !event.data) return;
+      if (event.data.type === "ent:lens-cancelled") {
+        setPhase(current => (current === "picking" ? "idle" : current));
+      }
+      if (event.data.type === "ent:lens-captured") {
+        const payload = event.data as LensCapture & { type: string };
+        setCapture({ ...payload });
+        setPhase("captured");
+      }
+    };
+    window.addEventListener("message", handler);
+    return () => window.removeEventListener("message", handler);
+  }, []);
+
+  function start() {
+    setError("");
+    setPhase("picking");
+    postToHost({ type: "ent:lens-start", release: document.documentElement.dataset.release ?? "" });
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (phase === "sending" || !capture) return;
+    if (description.trim().length < 4) {
+      setError("Describe what went wrong in a few words.");
+      return;
+    }
+    if (!activeBoard) {
+      setError("Choose a board in this workspace first.");
+      return;
+    }
+    setPhase("sending");
+    setError("");
+    const result = await createLensReportAction(project.id, {
+      boardId: activeBoard.id,
+      title: titleFrom(description),
+      description: description.trim(),
+      pageUrl: capture.pageUrl,
+      viewport: capture.viewport,
+      userAgent: capture.userAgent,
+      selector: capture.selector,
+      elementText: capture.elementText,
+      elementBox: capture.elementBox,
+      release: capture.release,
+      consoleErrors: consent ? capture.consoleErrors : [],
+      networkFailures: consent ? capture.networkFailures : [],
+      email: email.trim() || undefined,
+      imageData: consent ? capture.image : undefined,
+      consentTechnical: consent,
+    });
+    if (!result.ok) {
+      setPhase("captured");
+      setError(result.error.message);
+      return;
+    }
+    setPhase("done");
+  }
+
+  if (phase === "done") {
+    return (
+      <section aria-label="Bug report sent" className="flex min-h-0 flex-1 flex-col items-start justify-center gap-3 px-6 pb-8">
+        <span className="flex size-10 items-center justify-center rounded-full bg-control-quiet"><CheckIcon className="size-5" /></span>
+        <h2 className="text-xl font-semibold tracking-[-0.4px]">Bug report sent</h2>
+        <p className="text-[13px] leading-5 text-muted-foreground">Your team can see the page, the element and what the console said.</p>
+        <Button size="sm" variant="outline" onClick={onDone}>Back to feedback</Button>
+      </section>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} aria-label="Report a visual bug" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-5 pt-[120px]">
+      <div className="px-1.5">
+        <h2 className="text-[22px] font-semibold leading-7 tracking-[-0.5px]">Report a bug</h2>
+        <p className="mt-1 text-[13px] leading-5 text-muted-foreground">Pick the broken part of the page. We capture it with what the browser reported.</p>
+      </div>
+      {capture ? (
+        <div className="rounded-[14px] border border-border bg-card p-2">
+          <div className="relative overflow-hidden rounded-[10px] border border-border bg-control-quiet">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {capture.image ? <img src={capture.image} alt="Captured page" className="block max-h-40 w-full object-cover object-top" /> : <div className="flex h-24 items-center justify-center text-xs text-muted-foreground">No screenshot</div>}
+            <button type="button" onClick={() => { setCapture(null); setPhase("idle"); }} aria-label="Remove screenshot" className="absolute right-2 top-2 flex size-7 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm">
+              <XIcon className="size-3.5" />
+            </button>
+          </div>
+          <dl className="mt-2 grid gap-1 px-1 text-[11px] leading-4 text-muted-foreground">
+            <div className="flex gap-1.5"><dt className="shrink-0">Page</dt><dd className="truncate">{capture.pageUrl}</dd></div>
+            <div className="flex gap-1.5"><dt className="shrink-0">Element</dt><dd className="truncate">{capture.selector}</dd></div>
+            <div className="flex gap-1.5"><dt className="shrink-0">Console</dt><dd>{capture.consoleErrors.length} · {capture.networkFailures.length} failed requests</dd></div>
+          </dl>
+        </div>
+      ) : (
+        <Button type="button" variant="outline" size="sm" onClick={start} disabled={phase === "picking"}>
+          <CameraIcon className="size-4" />
+          {phase === "picking" ? "Click the broken part…" : "Capture the page"}
+        </Button>
+      )}
+      <Field>
+        <FieldLabel htmlFor="lens-description">What went wrong?</FieldLabel>
+        <textarea id="lens-description" required minLength={4} maxLength={3000} value={description} onChange={event => setDescription(event.target.value)} rows={3} className="w-full resize-none rounded-[10px] border border-border bg-background px-3 py-2 text-[13px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="The pay button does nothing on the checkout page." />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="lens-email">Email (optional)</FieldLabel>
+        <Input id="lens-email" type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="you@company.com" />
+      </Field>
+      <label className="flex items-start gap-2.5 text-[12px] leading-4 text-muted-foreground">
+        <input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} className="mt-0.5 size-3.5 accent-foreground" />
+        <span>Include technical details: screenshot, console errors and failed requests.</span>
+      </label>
+      {error ? <ErrorNotice>{error}</ErrorNotice> : null}
+      <div className="mt-auto flex items-center gap-2">
+        <Button type="submit" size="sm" disabled={!capture || phase === "sending"}>
+          {phase === "sending" ? "Sending…" : "Send report"}
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={onDone}>Cancel</Button>
+      </div>
+    </form>
+  );
+}

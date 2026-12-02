@@ -71,6 +71,7 @@ export const lensSubmission = z.object({
     .max(lensCaps.networkFailures)
     .default([]),
   image: z.uuid().optional(),
+  imageData: z.string().max(2_800_000).refine(value => /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value), 'Choose a supported image.').optional(),
   name: z.string().trim().max(80).optional(),
   email: z
     .string()

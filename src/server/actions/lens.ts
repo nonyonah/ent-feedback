@@ -1,10 +1,15 @@
 "use server";
 
-import { asc, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '@/server/db/client';
-import { boards, feedback, lensReports, lensSettings } from '@/server/db/schema';
+import { requireAppUser } from '@/server/auth';
+import { requireWorkspaceRole } from '@/server/services/access';
+import { attachments, boards, feedback, lensReports, lensSettings } from '@/server/db/schema';
 import { linkAttachments } from '@/server/attachment-links';
+import { sanitizeImage } from '@/server/image-validation';
+import { deleteImage, putImage } from '@/server/storage';
 import { feedbackActor, requireBoard } from '@/server/feedback-access';
 import { wakeMaintenance } from '@/server/maintenance-wake';
 import { consumeRateLimit } from '@/server/rate-limit';
@@ -47,6 +52,15 @@ export async function createLensReportAction(workspaceId: string, input: unknown
     const networkFailures = settings.networkEnabled ? lensNetworkFailures(value.networkFailures) : [];
     const fingerprint = lensFingerprint({ pagePath: page.pagePath, consoleErrors, networkFailures });
     const now = new Date();
+    // Screenshots arrive as a data URL from the widget's own capture. They are
+    // decoded once through sanitizeImage and stored before the transaction, so
+    // no pooled connection is held across the storage call.
+    const upload = value.imageData && settings.screenshotEnabled ? await (async () => {
+      const image = await sanitizeImage(Buffer.from(value.imageData!.split(',')[1] ?? '', 'base64'));
+      const key = 'lens/' + wid + '/' + randomUUID() + '.webp';
+      await putImage(key, image.bytes);
+      return { key, bytes: image.bytes, width: image.width, height: image.height };
+    })().catch(() => { throw new ServiceError('validation', 'That screenshot could not be read. Try the capture again.'); }) : null;
     const report = await db.transaction(async tx => {
       const [created] = await tx
         .insert(feedback)
@@ -86,7 +100,26 @@ export async function createLensReportAction(workspaceId: string, input: unknown
         value.image && settings.screenshotEnabled ? [value.image] : [],
         { feedbackId: created.id },
       );
+      if (upload) {
+        await tx.insert(attachments).values({
+          id: randomUUID(),
+          workspaceId: wid,
+          feedbackId: created.id,
+          storageKey: upload.key,
+          mimeType: 'image/webp',
+          byteSize: upload.bytes.length,
+          width: upload.width,
+          height: upload.height,
+          uploadedByUserId: who.user?.id ?? null,
+          guestActorId: who.guestId ?? null,
+          status: 'attached',
+          attachedAt: new Date(),
+        });
+      }
       return { id: created.id };
+    }).catch(async error => {
+      if (upload) await deleteImage(upload.key).catch(() => {});
+      throw error;
     });
     wakeMaintenance('notifications');
     return report;
@@ -103,3 +136,78 @@ async function defaultBoard(workspaceId: string) {
   if (!board) throw new ServiceError('not_found', 'This workspace has no board for bug reports yet.');
   return board.id;
 }
+
+export async function loadLensReportAction(workspaceId: string, feedbackId: string) {
+  return runService(async () => {
+    requireFeature('lens');
+    const wid = z.uuid().parse(workspaceId);
+    const fid = z.uuid().parse(feedbackId);
+    const user = await requireAppUser();
+    await requireWorkspaceRole(getDb(), { workspaceId: wid, userId: user.id, minimumRole: 'member' });
+    const [report] = await getDb()
+      .select({
+        id: lensReports.id,
+        pageUrl: lensReports.pageUrl,
+        pagePath: lensReports.pagePath,
+        viewportW: lensReports.viewportW,
+        viewportH: lensReports.viewportH,
+        selector: lensReports.selector,
+        elementText: lensReports.elementText,
+        release: lensReports.release,
+        consoleErrors: lensReports.consoleErrors,
+        networkFailures: lensReports.networkFailures,
+        consentTechnical: lensReports.consentTechnical,
+        createdAt: lensReports.createdAt,
+        expiresAt: lensReports.expiresAt,
+      })
+      .from(lensReports)
+      .where(and(eq(lensReports.workspaceId, wid), eq(lensReports.feedbackId, fid)))
+      .limit(1);
+    return report ?? null;
+  });
+}
+
+export async function loadLensSettingsAction(workspaceId: string) {
+  return runService(async () => {
+    requireFeature('lens');
+    const wid = z.uuid().parse(workspaceId);
+    const user = await requireAppUser();
+    await requireWorkspaceRole(getDb(), { workspaceId: wid, userId: user.id, minimumRole: 'admin' });
+    const [settings] = await getDb().select().from(lensSettings).where(eq(lensSettings.workspaceId, wid)).limit(1);
+    return settings
+      ? {
+          enabled: settings.enabled,
+          screenshotEnabled: settings.screenshotEnabled,
+          consoleEnabled: settings.consoleEnabled,
+          networkEnabled: settings.networkEnabled,
+          maskSelectors: settings.maskSelectors,
+          retentionDays: settings.retentionDays,
+        }
+      : { enabled: false, screenshotEnabled: true, consoleEnabled: true, networkEnabled: true, maskSelectors: [] as string[], retentionDays: 90 };
+  });
+}
+
+const lensSettingsInput = z.object({
+  enabled: z.boolean(),
+  screenshotEnabled: z.boolean(),
+  consoleEnabled: z.boolean(),
+  networkEnabled: z.boolean(),
+  maskSelectors: z.array(z.string().trim().min(1).max(200)).max(50),
+  retentionDays: z.number().int().min(1).max(365),
+});
+
+export async function saveLensSettingsAction(workspaceId: string, input: unknown) {
+  return runService(async () => {
+    requireFeature('lens');
+    const wid = z.uuid().parse(workspaceId);
+    const value = lensSettingsInput.parse(input);
+    const user = await requireAppUser();
+    await requireWorkspaceRole(getDb(), { workspaceId: wid, userId: user.id, minimumRole: 'admin' });
+    await getDb()
+      .insert(lensSettings)
+      .values({ workspaceId: wid, ...value, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: lensSettings.workspaceId, set: { ...value, updatedAt: new Date() } });
+    return value;
+  });
+}
+

@@ -5,6 +5,7 @@ import {getDb} from '@/server/db/client';
 import {jobs,workspaces,workspaceWeeklySummaries} from '@/server/db/schema';
 import {generateWeeklySummary,mondayUtc} from './weekly-summary';
 import {enqueuePulseDigest,processPendingPulseDigests,processPulseDigest,pulseAllowed} from '@/server/pulse/job';
+import {deliverUndeliveredPulseDigests} from '@/server/pulse/deliver';
 
 const type='ai_weekly_summary';
 const payload=z.object({workspaceId:z.uuid(),weekStart:z.iso.datetime()}).strict();
@@ -38,6 +39,7 @@ export async function processWeeklySummaries(){
     const digestId=await enqueuePulseDigest(p.workspaceId,now,end);
     await processPulseDigest(p.workspaceId,digestId,now,end);
    }
+    await deliverUndeliveredPulseDigests(p.workspaceId,now);
   }catch(error){console.error('Pulse digest could not follow the weekly summary',{workspaceId:p.workspaceId,message:error instanceof Error?error.message.slice(0,120):'unknown'});}
  }catch{
   const failed=job.attempts>=job.maxAttempts;

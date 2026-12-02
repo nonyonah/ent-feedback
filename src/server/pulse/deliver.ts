@@ -1,5 +1,5 @@
 import 'server-only';
-import {and,desc,eq,inArray,isNull} from 'drizzle-orm';
+import {and,desc,eq,gte,inArray,isNull} from 'drizzle-orm';
 import {getDb} from '@/server/db/client';
 import {getServerEnv} from '@/server/env';
 import {integrationConnections,pulseDigests,users,workspaceMembers,workspaces} from '@/server/db/schema';
@@ -61,19 +61,30 @@ export function pulseDigestSlackBlocks(input:{headline:string;week:string;summar
   return blocks;
 }
 
-export async function deliverPulseDigest(workspaceId:string,digestId:string,now=new Date()):Promise<PulseDigestDelivery>{
+export type PulseDeliveryTools={postToSlack:typeof slackApi;sendEmail:typeof sendPulseDigestEmail};
+
+export async function deliverPulseDigest(workspaceId:string,digestId:string,{now=new Date(),tools}:{now?:Date;tools?:Partial<PulseDeliveryTools>}={}):Promise<PulseDigestDelivery>{
   const db=getDb();
   const [digest]=await db.update(pulseDigests).set({deliveredAt:now,updatedAt:now}).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.id,digestId),eq(pulseDigests.status,'completed'),isNull(pulseDigests.deliveredAt))).returning({id:pulseDigests.id,payload:pulseDigests.payload});
   if(!digest)return 'skipped';
   const release=()=>db.update(pulseDigests).set({deliveredAt:null,updatedAt:new Date()}).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.id,digestId)));
+  const deliveryTools={postToSlack:tools?.postToSlack??slackApi,sendEmail:tools?.sendEmail??sendPulseDigestEmail};
   try{
-    const delivered=await deliverToSlack(workspaceId,digestId,digest.payload as DigestPayload)??await deliverByEmail(workspaceId,digestId,digest.payload as DigestPayload);
+    const delivered=await slackChannel(workspaceId,digestId,digest.payload as DigestPayload,deliveryTools).catch(()=>undefined)??await emailRecipients(workspaceId,digestId,digest.payload as DigestPayload,deliveryTools).catch(()=>undefined);
     if(!delivered)await release();
     return delivered??'skipped';
   }catch{
     await release();
     return 'skipped';
   }
+}
+
+export async function deliverUndeliveredPulseDigests(workspaceId:string,now=new Date(),tools?:Partial<PulseDeliveryTools>){
+  const db=getDb();
+  const rows=await db.select({id:pulseDigests.id}).from(pulseDigests).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.status,'completed'),isNull(pulseDigests.deliveredAt),gte(pulseDigests.createdAt,new Date(now.getTime()-2*86400000)))).orderBy(desc(pulseDigests.createdAt)).limit(2);
+  let delivered=0;
+  for(const row of rows)if(await deliverPulseDigest(workspaceId,row.id,{now,tools})!=='skipped')delivered++;
+  return delivered;
 }
 
 async function digestContext(workspaceId:string,payload:DigestPayload){
@@ -89,7 +100,7 @@ async function digestContext(workspaceId:string,payload:DigestPayload){
   };
 }
 
-async function deliverToSlack(workspaceId:string,digestId:string,payload:DigestPayload):Promise<'slack'|undefined>{
+async function slackChannel(workspaceId:string,digestId:string,payload:DigestPayload,tools:PulseDeliveryTools):Promise<'slack'|undefined>{
   const env=getServerEnv();
   if(!env.INTEGRATION_ENCRYPTION_KEY)return;
   const db=getDb();
@@ -102,11 +113,11 @@ async function deliverToSlack(workspaceId:string,digestId:string,payload:DigestP
   const headline='Weekly digest · '+context.workspace.name;
   const summary=context.summary.join('\n');
   const blocks=pulseDigestSlackBlocks({headline,week:context.week,summary,shipped:context.shipped,url:context.url});
-  await slackApi(secret.accessToken,'chat.postMessage',{channel:secret.channel,text:(headline+' · week of '+context.week+'\n'+summary).slice(0,3000),blocks,unfurl_links:false,unfurl_media:false,client_msg_id:digestId});
+  await tools.postToSlack(secret.accessToken,'chat.postMessage',{channel:secret.channel,text:(headline+' · week of '+context.week+'\n'+summary).slice(0,3000),blocks,unfurl_links:false,unfurl_media:false,client_msg_id:digestId});
   return 'slack';
 }
 
-async function deliverByEmail(workspaceId:string,digestId:string,payload:DigestPayload):Promise<'email'|undefined>{
+async function emailRecipients(workspaceId:string,digestId:string,payload:DigestPayload,tools:PulseDeliveryTools):Promise<'email'|undefined>{
   const env=getServerEnv();
   if(!env.SENDBYTE_API_KEY||!env.EMAIL_FROM)return;
   const db=getDb();
@@ -116,6 +127,10 @@ async function deliverByEmail(workspaceId:string,digestId:string,payload:DigestP
   const emails=[...new Set(recipients.map(recipient=>recipient.email).filter((email):email is string=>Boolean(email)))];
   if(!emails.length)return;
   const body=[...context.summary.map(line=>'• '+line),...(context.shipped?['\n'+context.shipped]:[])].join('\n');
-  for(const email of emails)await sendPulseDigestEmail({to:email,key:'pulse-digest:'+digestId+':'+email,subject:'Weekly digest · '+context.workspace.name,heading:'Your week in feedback',body,url:context.url,action:'Open Pulse'});
-  return 'email';
+  let sent=0;
+  for(const email of emails){
+    try{await tools.sendEmail({to:email,key:'pulse-digest:'+digestId+':'+email,subject:'Weekly digest · '+context.workspace.name,heading:'Your week in feedback',body,url:context.url,action:'Open Pulse'});sent++;}
+    catch{}
+  }
+  return sent?'email':undefined;
 }

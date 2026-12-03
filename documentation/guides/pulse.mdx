@@ -18,7 +18,7 @@ An AI provider (`AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`) is separate from those 
 
 ## What a digest contains
 
-A digest groups the week’s requests into clusters, then writes each cluster as a label and two sentences of explanation. Every sentence cites the evidence it rests on, and a sentence that cannot cite a post is rejected rather than published, so the digest does not invent a theme. The citations are internal references: the dashboard renders them as links to the posts, and Slack and email carry the text without the markers.
+A digest groups the week’s requests into clusters, then writes each cluster as a label and two sentences of explanation. Every sentence cites the evidence it rests on, and a sentence that cannot cite a post is rejected rather than published, so the digest does not invent a theme. The citations are internal references: the dashboard replaces each with a small superscript number that matches the theme it came from in the digest, so a sentence points at a theme rather than at a single post, and Slack and email carry the text without the markers.
 
 Numbers in the text are checked against the same evidence. A count that does not appear in the posts behind it is treated as an error, not an estimate.
 

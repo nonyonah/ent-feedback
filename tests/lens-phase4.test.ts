@@ -12,6 +12,9 @@ import {findReadableLensReplay} from '../src/server/lens/replay-read';
 import {deleteFeedbackLensData} from '../src/server/lens/deletion';
 
 test('cursor labels and colours are stable without revealing email addresses',()=>{
+ assert.equal(lensCursorPalette.length,8);
+ assert.equal(new Set(lensCursorPalette).size,8);
+ assert.deepEqual(Array.from({length:8},(_,index)=>lensCursorIdentity(null,index.toString(16).padStart(4,'0'),null,null).color),[...lensCursorPalette]);
  const first=lensCursorIdentity('Jane','abcd','jane@example.test',null);
  assert.deepEqual(first,lensCursorIdentity('Jane','abcd','jane@example.test',null));
  assert.ok(lensCursorPalette.includes(first.color));assert.equal(first.label,'Jane');assert.equal(first.email,'j***@e***');
@@ -19,6 +22,7 @@ test('cursor labels and colours are stable without revealing email addresses',()
  const typed=lensCursorIdentity('jane@example.test','abcd',null,null);
  assert.equal(typed.label,'j***@e***');assert.equal(typed.color,first.color);
  assert.equal(JSON.stringify(first).includes('jane@example.test'),false);
+ assert.equal(lensCursorIdentity('Different name','abcd',null,null).color,first.color);
 });
 
 test('replay lookup qualifies all joins and denies pending expired deleted or disabled records',async()=>{

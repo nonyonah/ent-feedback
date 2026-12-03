@@ -38,7 +38,8 @@ function titleFrom(description: string) {
  * description with as much technical detail as the visitor agreed to share.
  */
 export function LensReport({ onDone }: { onDone: () => void }) {
-  const { project, activeBoard, publicUser } = useProject();
+  const { project, activeBoard, publicUser, widgetSettings } = useProject();
+  const collectName = widgetSettings?.details !== "none" && Boolean(widgetSettings?.name);
   const [phase, setPhase] = React.useState<"idle" | "picking" | "captured" | "sending" | "done">("idle");
   const [capture, setCapture] = React.useState<LensCapture | null>(null);
   const [description, setDescription] = React.useState("");
@@ -129,7 +130,7 @@ export function LensReport({ onDone }: { onDone: () => void }) {
       consoleErrors: consent ? capture.consoleErrors : [],
       networkFailures: consent ? capture.networkFailures : [],
       email: email.trim() || undefined,
-      name:name.trim()||undefined,
+      name:collectName ? name.trim() || undefined : undefined,
       replayId:includeReplay&&capture.replayAvailable?pendingReplay.current:undefined,
       imageData: capture.image,
       consentTechnical: consent,
@@ -185,10 +186,11 @@ export function LensReport({ onDone }: { onDone: () => void }) {
         <FieldLabel htmlFor="lens-description">What went wrong?</FieldLabel>
         <textarea id="lens-description" required minLength={4} maxLength={3000} value={description} onChange={event => setDescription(event.target.value)} rows={3} className="w-full resize-none rounded-[10px] border border-border bg-background px-3 py-2 text-[13px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="The pay button does nothing on the checkout page." />
       </Field>
-      <Field>
+      {collectName && <Field>
         <FieldLabel htmlFor="lens-name">Name (optional)</FieldLabel>
         <Input id="lens-name" value={name} maxLength={80} autoComplete="name" onChange={event=>setName(event.target.value)} />
-      </Field>
+        <p className="text-xs text-muted-foreground">Your name will be public on the feedback post.</p>
+      </Field>}
       <Field>
         <FieldLabel htmlFor="lens-email">Email (optional)</FieldLabel>
         <Input id="lens-email" type="email" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} placeholder="you@company.com" />

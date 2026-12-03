@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { getDb } from '@/server/db/client';
 import { requireAppUser } from '@/server/auth';
 import { requireWorkspaceRole } from '@/server/services/access';
-import { attachments, boards, feedback, lensReplays, lensReports, lensSettings } from '@/server/db/schema';
+import { attachments, boards, feedback, lensReplays, lensReports, lensSettings, widgetSettings } from '@/server/db/schema';
 import {lensBrowser,lensCursorIdentity} from '@/lib/lens-cursor';
 import { linkAttachments } from '@/server/attachment-links';
 import { sanitizeImage } from '@/server/image-validation';
@@ -71,13 +71,15 @@ export async function createLensReportAction(workspaceId: string, input: unknown
       const [current]=await tx.select().from(lensSettings).where(eq(lensSettings.workspaceId,wid)).for('update');
       if(!current?.enabled||current.updatedAt.getTime()!==settings.updatedAt.getTime())throw new ServiceError('conflict','Lens settings changed. Please try again.');
       if(value.replayId&&!current.replayEnabled)throw new ServiceError('forbidden','Replays are not enabled for this workspace.');
+      const [widget] = await tx.select().from(widgetSettings).where(and(eq(widgetSettings.workspaceId, wid), isNull(widgetSettings.boardId))).limit(1);
+      const reporterName = widget?.details !== 'none' && widget?.collectName ? value.name || null : null;
       const [created] = await tx
         .insert(feedback)
         .values({
           workspaceId: wid,
           boardId,
           authorUserId: who.user?.id ?? null,
-          guestName: value.name || null,
+          guestName: reporterName,
           guestEmail: value.email,
           category: 'bug',
           title: value.title,
@@ -90,7 +92,7 @@ export async function createLensReportAction(workspaceId: string, input: unknown
         workspaceId: wid,
         feedbackId: created.id,
         reporterKey: lensReporterKey(wid, {userId:who.user?.id,guestId:who.guestId}),
-        reporterName: value.name || null,
+        reporterName,
         visitorLabel: lensVisitorLabel(who.token??(/^[a-f0-9]{64}$/.test(guestToken??'')?guestToken:undefined)),
         pageUrl: page.pageUrl,
         pagePath: page.pagePath,

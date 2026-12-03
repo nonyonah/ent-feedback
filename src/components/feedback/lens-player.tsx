@@ -11,6 +11,7 @@ import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from "@/c
 export default function LensPlayer({ workspaceId, replayId, cursor }: { workspaceId: string; replayId: string; cursor: { label: string; email: string | null; color: string } }) {
   const root = React.useRef<HTMLDivElement>(null);
   const viewport = React.useRef<HTMLDivElement>(null);
+  const pointer = React.useRef<HTMLDivElement>(null);
   const label = React.useRef<HTMLSpanElement>(null);
   const updateCursor = React.useRef<() => void>(() => {});
   const player = React.useRef<Replayer | null>(null);
@@ -27,6 +28,7 @@ export default function LensPlayer({ workspaceId, replayId, cursor }: { workspac
     const controller = new AbortController();
     let instance: Replayer | null = null;
     let observer: ResizeObserver | null = null;
+    let mouseObserver: MutationObserver | null = null;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     const motionChanged = () => { if (reduced.matches) setTrail(false); };
     reduced.addEventListener("change", motionChanged);
@@ -73,37 +75,56 @@ export default function LensPlayer({ workspaceId, replayId, cursor }: { workspac
         setMarker(report ? report.timestamp - events[0].timestamp : null);
         setStatus("");
         instance.on("finish", () => setPlaying(false));
+        const mouse = root.current.querySelector<HTMLElement>(".replayer-mouse");
+        const firstPointerAt = events.reduce((first, event) => {
+          if (event.type !== 3 || !Array.isArray(event.data?.positions)) return first;
+          return event.data.positions.reduce((earliest: number, point: { timeOffset: number }) => Math.min(earliest, event.timestamp + point.timeOffset - events[0].timestamp), first);
+        }, Infinity);
+        let scale = 1;
+        let width = 0;
+        let height = 0;
+        updateCursor.current = () => {
+          if (!mouse || !pointer.current || !label.current || !mouse.style.left || !mouse.style.top) return;
+          if (!instance || instance.getCurrentTime() < firstPointerAt) { pointer.current.style.visibility = "hidden"; return; }
+          const x = Math.max(0, Math.min(width, parseFloat(mouse.style.left) * scale));
+          const y = Math.max(0, Math.min(height, parseFloat(mouse.style.top) * scale));
+          if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+          pointer.current.style.visibility = "visible";
+          pointer.current.style.transform = `translate3d(${x}px,${y}px,0)`;
+          label.current.style.maxWidth = `${Math.max(0, Math.min(240, width - 8))}px`;
+          const left = Math.max(-x, Math.min(12, width - x - label.current.offsetWidth));
+          const top = Math.max(-y, Math.min(20, height - y - label.current.offsetHeight));
+          label.current.style.transform = `translate(${left}px,${top}px)`;
+        };
         const resize = () => {
           if (!instance || !viewport.current || !root.current) return;
-          const width = Number(instance.iframe.getAttribute("width")) || instance.iframe.offsetWidth;
-          const height = Number(instance.iframe.getAttribute("height")) || instance.iframe.offsetHeight;
-          const scale = Math.min(1, viewport.current.clientWidth / Math.max(1, width));
-          root.current.style.width = `${width}px`;
-          root.current.style.height = `${height}px`;
+          const recordedWidth = Number(instance.iframe.getAttribute("width")) || instance.iframe.offsetWidth;
+          const recordedHeight = Number(instance.iframe.getAttribute("height")) || instance.iframe.offsetHeight;
+          scale = Math.min(1, viewport.current.clientWidth / Math.max(1, recordedWidth));
+          width = recordedWidth * scale;
+          height = recordedHeight * scale;
+          root.current.style.width = `${recordedWidth}px`;
+          root.current.style.height = `${recordedHeight}px`;
           root.current.style.transform = `scale(${scale})`;
-          viewport.current.style.height = `${height * scale}px`;
+          viewport.current.style.height = `${height}px`;
+          updateCursor.current();
         };
         observer = new ResizeObserver(resize);
         observer.observe(viewport.current!);
         observer.observe(instance.iframe);
-        updateCursor.current = () => {
-          if (!instance || !label.current) return;
-          const mouse = root.current?.querySelector<HTMLElement>(".replayer-mouse");
-          if (mouse) {
-            label.current.style.visibility = "visible";
-            label.current.style.left = `${Math.max(0, Math.min(mouse.offsetLeft + 12, instance.iframe.offsetWidth - label.current.offsetWidth))}px`;
-            label.current.style.top = `${Math.max(0, Math.min(mouse.offsetTop + 12, instance.iframe.offsetHeight - label.current.offsetHeight))}px`;
-          }
-        };
+        if (mouse) {
+          mouseObserver = new MutationObserver(() => updateCursor.current());
+          mouseObserver.observe(mouse, { attributes: true, attributeFilter: ["style"] });
+        }
         resize();
         updateCursor.current();
       } catch { if (!controller.signal.aborted) setStatus("Replay unavailable. It may have expired or you may no longer have access."); }
     })();
-    return () => { controller.abort(); observer?.disconnect(); reduced.removeEventListener("change", motionChanged); updateCursor.current = () => {}; instance?.destroy(); player.current = null; };
+    return () => { controller.abort(); observer?.disconnect(); mouseObserver?.disconnect(); reduced.removeEventListener("change", motionChanged); updateCursor.current = () => {}; instance?.destroy(); player.current = null; };
   }, [loaded, replayId, workspaceId]);
   React.useEffect(() => {
     if (!playing) { updateCursor.current(); return; }
-    const timer = setInterval(() => { if (player.current) { setTime(Math.min(duration, player.current.getCurrentTime())); updateCursor.current(); } }, 100);
+    const timer = setInterval(() => { if (player.current) setTime(Math.min(duration, player.current.getCurrentTime())); }, 100);
     return () => clearInterval(timer);
   }, [playing, duration]);
   React.useEffect(() => { updateCursor.current(); }, [time]);
@@ -112,14 +133,18 @@ export default function LensPlayer({ workspaceId, replayId, cursor }: { workspac
     {!loaded ? <Button size="sm" variant="outline" onClick={() => { setLoaded(true); setStatus("Loading private replay…"); }}>Load private replay</Button> : null}
     {status && loaded ? <p role="status" className="text-xs text-muted-foreground">{status}</p> : null}
     <div ref={viewport} className="relative overflow-hidden rounded-lg bg-control-quiet" hidden={!loaded}>
-      <style>{`.lens-replay .replayer-wrapper{position:relative}.lens-replay iframe{border:0;pointer-events:none}.lens-replay .replayer-mouse{position:absolute;width:8px;height:8px;border-radius:50%;background:currentColor;transition:none!important}.lens-replay .replayer-mouse-tail{position:absolute;inset:0;pointer-events:none}`}</style>
-      <div ref={root} className="lens-replay relative origin-top-left" style={{ color: cursor.color }}><span ref={label} className="pointer-events-none invisible absolute z-10 max-w-full truncate whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] text-white" style={{ backgroundColor: cursor.color }}>{cursor.label}{cursor.email ? ` · ${cursor.email}` : ""}</span></div>
+      <style>{`.lens-replay .replayer-wrapper{position:relative}.lens-replay iframe{border:0;pointer-events:none}.lens-replay .replayer-mouse{position:absolute;visibility:hidden;transition:none!important}.lens-replay .replayer-mouse-tail{position:absolute;inset:0;pointer-events:none}.lens-replay-cursor{transition:transform 100ms linear}.lens-replay-cursor[data-playing="false"]{transition:none}@media(prefers-reduced-motion:reduce){.lens-replay-cursor{transition:none}}`}</style>
+      <div ref={root} className="lens-replay relative origin-top-left" />
+      <div ref={pointer} data-playing={playing} className="lens-replay-cursor pointer-events-none invisible absolute left-0 top-0 z-10" style={{ color: cursor.color }}>
+        <svg aria-hidden="true" width="22" height="28" viewBox="0 0 24 28" style={{ display: "block", overflow: "visible" }}><path d="M2 2L21 15L12 17L8 26L2 2Z" fill="currentColor" stroke="white" strokeWidth="1.5" strokeLinejoin="round" /></svg>
+        <span ref={label} data-lens-cursor-label className="absolute left-0 top-0 whitespace-nowrap text-white" style={{ backgroundColor: cursor.color, borderRadius: "3px 8px 8px 8px", padding: "4px 8px", fontSize: 12, lineHeight: "16px", fontWeight: 500, maxWidth: 240, overflow: "hidden", textOverflow: "ellipsis" }}>{cursor.label}{cursor.email ? ` · ${cursor.email}` : ""}</span>
+      </div>
     </div>
     {duration > 0 ? <>
       <div className="flex flex-wrap items-center gap-3 text-xs">
         <Button size="sm" variant="outline" onClick={() => { if (playing) player.current?.pause(); else player.current?.play(time >= duration ? 0 : time); setPlaying(!playing); }}>{playing ? "Pause" : "Play"}</Button>
         <Select value={speed} onValueChange={value => { if (value) setSpeed(value); }} items={[0.5, 1, 1.5, 2].map(value => ({ value, label: `${value}×` }))}><SelectTrigger aria-label="Replay speed" size="sm" className="w-20 min-w-0"><SelectValue /></SelectTrigger><SelectPopup>{[0.5, 1, 1.5, 2].map(value => <SelectItem key={value} value={value}>{value}×</SelectItem>)}</SelectPopup></Select>
-        <label className="flex items-center gap-1.5"><Switch aria-label="Cursor trail" checked={trail} onCheckedChange={setTrail} />Cursor trail</label>
+        <label className="flex items-center gap-1.5"><Switch aria-label="Cursor trail" checked={trail} onCheckedChange={value => setTrail(value && !matchMedia("(prefers-reduced-motion: reduce)").matches)} />Cursor trail</label>
         <span className="tabular-nums text-muted-foreground">{(time / 1000).toFixed(1)} / {(duration / 1000).toFixed(1)}s</span>
       </div>
       <Slider getAriaLabel={() => "Replay position"} min={0} max={duration} step={100} value={time} onValueChange={value => { const position = Array.isArray(value) ? value[0] : value; player.current?.pause(position); setPlaying(false); setTime(position); updateCursor.current(); }} />

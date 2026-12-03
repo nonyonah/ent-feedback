@@ -1,8 +1,14 @@
 # Lens Phase 4: authenticated proxy, dashboard player and deletion
 
+## Replay cursor follow-up
+
+The replay now uses a Figma-inspired outlined pointer with a colored name pill. It keeps the existing deterministic eight-slot palette derived from the visitor hash suffix. Pointer and label stay readable in screen pixels as the recorded page scales, and the label stays within the replay viewport. Cursor updates observe rrweb's recorded mouse position directly instead of polling at 10 Hz; transform-only interpolation runs while playing, with instant positions on pause/seek and under reduced motion. The optional trail remains off by default. Browser coverage checks pointer styling, readable size on resize, positioning, interpolation and reduced-motion behavior.
+
+Reporter names also honor the Widget visitor-detail controls on both the form and server. When names are disabled, the form omits the field and the server discards even a forged submitted name. When enabled, the form explains that the name will be public. The regression runner passes 235 tests.
+
 ## Settings and reporter-name follow-up
 
-At the user's request, new Lens posts now copy the submitted reporter name into the feedback author field. Existing Lens expiry and deletion handling still clears that copy alongside the report metadata. All Lens controls now live under **Settings → Widget**: capture, screenshots, console errors, failed requests, replay, replay preselection, masks and both retention periods. The separate Lens navigation entry is removed; its old URL redirects to Widget settings. Admin permissions, the deployment feature flag and host embed opt-in are unchanged. The settings explain the required `data-lens="on"` attribute.
+At the user's request, new Lens posts now copy the submitted reporter name into the feedback author field when Widget name collection is enabled. Existing Lens expiry and deletion handling still clears that copy alongside the report metadata. All Lens controls now live under **Settings → Widget**: capture, screenshots, console errors, failed requests, replay, replay preselection, masks and both retention periods. The separate Lens navigation entry is removed; its old URL redirects to Widget settings. Admin permissions, the deployment feature flag and host embed opt-in are unchanged. The settings explain the required `data-lens="on"` attribute.
 
 The Widget settings browser fixture exercises enable, save, reload, narrow layouts and member/feature gating using real components with mocked server actions. The node regression runner passes 234 tests, including reporter-name submission and the existing deletion/expiry privacy checks.
 

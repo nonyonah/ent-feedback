@@ -10,7 +10,7 @@ test('Phase 2 real host picker screenshot and embed form',{timeout:120000},async
   const {chromium}=require(process.env.PLAYWRIGHT_PATH||process.env.HOME+'/.capy/work/analytics-probe/node_modules/playwright');
   const output=await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {LensReport} from './src/components/feedback/lens-report';createRoot(document.getElementById('app')).render(<LensReport onDone={()=>{}}/>);`,loader:'tsx',resolveDir:process.cwd()},jsx:'automatic',bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'boundaries',setup(b){
     b.onResolve({filter:/^@\/(server\/actions\/lens|components\/feedback\/project-provider)$/},a=>({path:a.path,namespace:'fixture'}));
-    b.onLoad({filter:/.*/,namespace:'fixture'},a=>({contents:a.path.includes('project-provider')?`export const useProject=()=>({project:{id:'00000000-0000-4000-8000-000000000001'},activeBoard:{id:'00000000-0000-4000-8000-000000000002'},publicUser:null});`:`export const loadLensCaptureConfigAction=async()=>({ok:true,data:{enabled:true,maskSelectors:['.private']}});export const createLensReportAction=async(workspace,input)=>{window.submissions??=[];window.submissions.push(input);return {ok:true,data:{id:'fixture'}}};`}));
+    b.onLoad({filter:/.*/,namespace:'fixture'},a=>({contents:a.path.includes('project-provider')?`export const useProject=()=>({project:{id:'00000000-0000-4000-8000-000000000001'},activeBoard:{id:'00000000-0000-4000-8000-000000000002'},publicUser:null,widgetSettings:{details:'optional',name:!new URL(location.href).searchParams.has('noname')}});`:`export const loadLensCaptureConfigAction=async()=>({ok:true,data:{enabled:true,maskSelectors:['.private']}});export const createLensReportAction=async(workspace,input)=>{window.submissions??=[];window.submissions.push(input);return {ok:true,data:{id:'fixture'}}};`}));
   }}]});
   let css='';for(const file of await readdir('.next/static/css'))if(file.endsWith('.css'))css+=await readFile('.next/static/css/'+file,'utf8');
   const requests=[];
@@ -63,6 +63,7 @@ test('Phase 2 real host picker screenshot and embed form',{timeout:120000},async
     assert.equal(redPixels,0,'masked red section is absent from the screenshot');
     assert.equal(await page.locator('.private').evaluate(el=>getComputedStyle(el).opacity),'1','live host styles are untouched');
     await frame.getByLabel('Name (optional)',{exact:true}).fill('Test visitor');
+    await frame.getByText('Your name will be public on the feedback post.',{exact:true}).waitFor();
     await frame.getByLabel('What went wrong?').fill('The pay button did not respond.');
     const directory=process.env.HOME+'/.capy/work/lens-phase2';await mkdir(directory,{recursive:true});
     await page.screenshot({path:directory+'/capture.png'});
@@ -85,6 +86,12 @@ test('Phase 2 real host picker screenshot and embed form',{timeout:120000},async
     await frame.getByLabel('What went wrong?').fill('Capture failed but the report still works.');
     await frame.getByRole('button',{name:'Send report',exact:true}).click();
     await frame.getByRole('heading',{name:'Bug report sent'}).waitFor();
+    const standalone=await browser.newPage();await standalone.goto('http://localhost:18767/embed?noname=1',{referer:'http://localhost:18767/'});
+    await standalone.getByRole('button',{name:'Capture the page',exact:true}).waitFor();
+    await standalone.evaluate(()=>{window.dispatchEvent(new MessageEvent('message',{origin:location.origin,source:parent,data:{type:'ent:lens-captured',pageUrl:'https://fixture.test',viewport:{width:800,height:600},selector:'button',elementText:'Pay',release:'',elementBox:{x:0,y:0,width:10,height:10},userAgent:'fixture',consoleErrors:[],networkFailures:[]}}));});
+    await standalone.getByLabel('What went wrong?').waitFor();
+    assert.equal(await standalone.getByLabel('Name (optional)',{exact:true}).count(),0,'the name field respects the widget toggle');
+    await standalone.close();
     await page.close();
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });

@@ -1,6 +1,6 @@
 import 'server-only';
 import {and,eq,gt,isNull} from 'drizzle-orm';
-import {attachments,feedback,lensReplays,lensReports,lensSettings} from '@/server/db/schema';
+import {attachments,feedback,lensReplays,lensReports,lensSettings,workspaces} from '@/server/db/schema';
 import type {Queryable} from '@/server/db/client';
 import {lensBrowser} from '@/lib/lens-cursor';
 
@@ -12,6 +12,7 @@ export type LensEvidence = {
  selector: string | null;
  elementText: string | null;
  screenshotUrl: string | null;
+ postUrl: string;
  replay: boolean;
 };
 
@@ -22,8 +23,9 @@ export type LensEvidence = {
 export async function lensEvidence(db:Queryable,input:{workspaceId:string;feedbackId:string;origin:string;now?:Date}):Promise<LensEvidence|null>{
  try{
   const now=input.now??new Date();
-  const [report]=await db.select({pagePath:lensReports.pagePath,viewportW:lensReports.viewportW,viewportH:lensReports.viewportH,userAgent:lensReports.userAgent,release:lensReports.release,selector:lensReports.selector,elementText:lensReports.elementText,screenshotKey:lensReports.screenshotKey,reportId:lensReports.id,consentTechnical:lensReports.consentTechnical}).from(lensReports)
+  const [report]=await db.select({pagePath:lensReports.pagePath,handle:workspaces.handle,viewportW:lensReports.viewportW,viewportH:lensReports.viewportH,userAgent:lensReports.userAgent,release:lensReports.release,selector:lensReports.selector,elementText:lensReports.elementText,screenshotKey:lensReports.screenshotKey,reportId:lensReports.id,consentTechnical:lensReports.consentTechnical}).from(lensReports)
    .innerJoin(feedback,and(eq(feedback.workspaceId,lensReports.workspaceId),eq(feedback.id,lensReports.feedbackId)))
+   .innerJoin(workspaces,eq(workspaces.id,lensReports.workspaceId))
    .innerJoin(lensSettings,and(eq(lensSettings.workspaceId,lensReports.workspaceId),eq(lensSettings.enabled,true)))
    .where(and(eq(lensReports.workspaceId,input.workspaceId),eq(lensReports.feedbackId,input.feedbackId),gt(lensReports.expiresAt,now),isNull(feedback.deletedAt),isNull(feedback.mergedIntoId))).limit(1);
   if(!report)return null;
@@ -36,7 +38,8 @@ export async function lensEvidence(db:Queryable,input:{workspaceId:string;feedba
    release:report.release,
    selector:report.selector,
    elementText:report.elementText,
-   screenshotUrl:shot?new URL('/api/attachments/'+shot.id,input.origin).href:null,
+   screenshotUrl:shot?new URL('/api/attachments/'+shot.id+'?lens=selection',input.origin).href:null,
+   postUrl:new URL('/'+encodeURIComponent(report.handle)+'/items/'+input.feedbackId,input.origin).href,
    replay:Boolean(replay),
   };
  }catch{return null;}
@@ -47,6 +50,6 @@ export function lensEvidenceText(evidence:LensEvidence){
  const rows=[['Page',evidence.pagePath],['Viewport',evidence.viewport],['Browser',evidence.browser],['Release',evidence.release],['Element',evidence.selector],['Text',evidence.elementText?evidence.elementText.slice(0,200):null]].filter((row): row is [string,string] => typeof row[1]==='string'&&row[1].length>0);
  const lines=['## Lens evidence',...rows.map(([label,value])=>'- '+label+': '+value)];
  if(evidence.screenshotUrl)lines.push('','![Lens screenshot]('+evidence.screenshotUrl+')');
- if(evidence.replay)lines.push('','A private session replay is attached in Ent. Replays open for workspace members only.');
+ if(evidence.replay)lines.push('','A private session replay is attached in Ent (members only): '+evidence.postUrl);
  return lines.join('\n');
 }

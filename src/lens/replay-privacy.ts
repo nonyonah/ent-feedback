@@ -1,5 +1,5 @@
 export const recorderVersion='2.2.2';
-export const maskingProfile='lens-masked-v1';
+export const maskingProfile='lens-redacted-v2';
 export const replayRawLimit=4*1024*1024;
 export const replayCompressedLimit=2000000;
 export type ReplayEvent={type:number;timestamp:number;data?:Record<string,unknown>};
@@ -9,7 +9,10 @@ const keywords=new Set('auto none block inline inline-block flex inline-flex gri
 const number=(value:unknown,min=-10000000,max=1000000000000000)=>{if(typeof value!=='number'||!Number.isFinite(value)||value<min||value>max)throw Error('Invalid replay number');return value;};
 const object=(value:unknown):Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid replay object');return value as Record<string,unknown>;};
 const array=(value:unknown):unknown[]=>{if(!Array.isArray(value)||value.length>50000)throw Error('Invalid replay array');return value;};
-const masked=(value:unknown)=>typeof value==='string'?value.slice(0,10000).replace(/\S/g,'*'):'';
+const bearer=/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi;
+const credential=/([\w-]*(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|passwd|secret|authorization|cookie|session[_ -]?id)[\w-]*["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi;
+/** Page text stays readable; only the value behind a credential key becomes asterisks. */
+const masked=(value:unknown)=>typeof value==='string'?value.slice(0,10000).replace(bearer,'Bearer ********').replace(credential,(_match:string,prefix:string)=>prefix+'********'):'';
 
 export function safeReplayStyle(value:unknown){
   if(typeof value!=='string'||value.length>10000)return '';

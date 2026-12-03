@@ -14,7 +14,7 @@ test('recorder uses restrictive options and restores itself after three internal
   new Function('require','module','exports','fixture','window','document','MutationObserver',output.outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports,fixture,host,{documentElement:{},querySelector:()=>null,createTreeWalker:()=>({nextNode:()=>null})},class{observe(){}disconnect(){}});
   try{
     host.__entLensReplay!.start(['.private']);const options=fixture.options!;
-    assert.equal(options.maskAllInputs,true);assert.equal(options.maskTextSelector,'*');
+    assert.equal(options.maskAllInputs,true);assert.equal(options.maskTextSelector,'[data-ent-mask]');
     for(const tag of ['img','video','canvas','iframe','svg','.private'])assert.ok(options.blockSelector.includes(tag));
     assert.equal(options.recordCanvas,false);assert.equal(options.recordCrossOriginIframes,false);
     options.errorHandler();options.errorHandler();assert.equal(fixture.stopped,0);

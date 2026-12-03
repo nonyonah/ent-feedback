@@ -49,7 +49,11 @@ The stored capture keeps the page URL, the page path with identifiers collapsed,
 A Lens report is an ordinary feedback post with the screenshot attached, so it appears on the board like any other post. Beyond that, the capture follows the integrations you have connected:
 
 - **Linear:** the issue body gains a **Lens evidence** section listing the page, viewport, browser, release, element and text, with the screenshot inline below it.
-- **Slack:** the message carries the screenshot and the same context lines, and only ever says a private replay exists, never where it is.
+- **Slack:** the message carries the screenshot and the same context lines.
+
+In both channels the image is cropped to the selected element with enough of the page around it to read, because one inline image has to stand on its own there. The app keeps the full page with a rectangle over the element, so nothing is lost. A report with no selected element, or one that covers the page, is delivered whole.
+
+A private replay is only ever named, never linked: the note says one is attached and points at the post where a member can watch it, because replay playback stays inside Ent. Neither Linear nor Slack can play one, by design rather than by limitation.
 - **Copy for agent:** the prompt names the workspace, the route and the app-router files to open first, then includes the report and the collected evidence as data.
 
 Evidence is attached inside the same transaction that posts the feedback, so a Slack message or Linear issue never gains a screenshot for a report that failed to save. When Lens is off, or the report expired, was deleted or merged into another post, the evidence block is omitted and the notification still goes out.

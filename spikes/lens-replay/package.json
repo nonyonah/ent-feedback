@@ -1,0 +1,1 @@
+{"name":"ent-lens-replay-spike","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node --test privacy.test.mjs","measure":"node measure.mjs"},"dependencies":{"@rrweb/record":"2.2.2","@rrweb/replay":"2.2.2"},"overrides":{"rrweb":"2.2.2","rrweb-snapshot":"2.2.2","rrdom":"2.2.2","@rrweb/types":"2.2.2","@rrweb/utils":"2.2.2"}}

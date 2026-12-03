@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, eq, lt } from "drizzle-orm";
+import { and, asc, eq, lt, or } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
-import { attachments, lensReports, rateLimits } from "@/server/db/schema";
+import { attachments, lensReplays, lensReports, rateLimits } from "@/server/db/schema";
 import { deleteImage } from "@/server/storage";
 import { getServerEnv } from "@/server/env";
 
@@ -41,6 +41,9 @@ export async function cleanExpiredAttachments(limit = 10) {
   const lens = await cleanExpiredLensReports(1);
   counts.deleted += lens.deleted;
   counts.failed += lens.failed;
+  const replays=await cleanExpiredLensReplays(2);
+  counts.deleted+=replays.deleted;
+  counts.failed+=replays.failed;
   return counts;
 }
 
@@ -61,6 +64,15 @@ export async function cleanExpiredLensReports(limit = 1) {
       return row ?? null;
     });
     if (!claimed) break;
+    const replays=await db.select({id:lensReplays.id,key:lensReplays.objectKey}).from(lensReplays).where(and(eq(lensReplays.workspaceId,claimed.workspaceId),eq(lensReplays.lensReportId,claimed.id)));
+    let replayFailed=false;
+    for(const replay of replays){
+      try{
+        await deleteImage(replay.key);
+        await db.delete(lensReplays).where(and(eq(lensReplays.workspaceId,claimed.workspaceId),eq(lensReplays.id,replay.id)));
+      }catch{replayFailed=true;break;}
+    }
+    if(replayFailed){counts.failed++;break;}
     if (claimed.screenshotKey) {
       try {
         await deleteImage(claimed.screenshotKey);
@@ -74,8 +86,25 @@ export async function cleanExpiredLensReports(limit = 1) {
       // The key is unique to the capture, and a merge can move its row onto another request.
       await db.delete(attachments).where(and(eq(attachments.workspaceId, claimed.workspaceId), eq(attachments.storageKey, claimed.screenshotKey)));
     }
-    await db.delete(lensReports).where(eq(lensReports.id, claimed.id));
+    await db.delete(lensReports).where(and(eq(lensReports.workspaceId,claimed.workspaceId),eq(lensReports.id, claimed.id)));
     counts.deleted++;
+  }
+  return counts;
+}
+
+export async function cleanExpiredLensReplays(limit=2){
+  const db=getDb(),now=new Date(),counts={deleted:0,failed:0};
+  const candidates=await db.select({id:lensReplays.id,workspaceId:lensReplays.workspaceId}).from(lensReplays)
+    .where(or(lt(lensReplays.expiresAt,now),and(eq(lensReplays.status,'pending'),lt(lensReplays.createdAt,new Date(now.getTime()-86400000)))))
+    .orderBy(asc(lensReplays.expiresAt),asc(lensReplays.id)).limit(Math.min(10,Math.max(1,limit)));
+  for(const candidate of candidates){
+    const [row]=await db.select().from(lensReplays).where(and(eq(lensReplays.workspaceId,candidate.workspaceId),eq(lensReplays.id,candidate.id),or(lt(lensReplays.expiresAt,now),and(eq(lensReplays.status,'pending'),lt(lensReplays.createdAt,new Date(now.getTime()-86400000)))))).limit(1);
+    if(!row)continue;
+    try{
+      await deleteImage(row.objectKey);
+      await db.delete(lensReplays).where(and(eq(lensReplays.workspaceId,candidate.workspaceId),eq(lensReplays.id,candidate.id)));
+      counts.deleted++;
+    }catch{counts.failed++;}
   }
   return counts;
 }

@@ -1,19 +1,29 @@
 import { installCollector } from './collector';
 import { startPicker, type LensPick } from './picker';
-import { captureImage } from './screenshot';
 import { lensLimits, trimmed, type LensCapture } from './protocol';
 
 export type LensStartOptions = {
   maskSelectors?: string[];
   release?: string;
+  screenshot?: boolean;
   onCaptured: (capture: LensCapture) => void;
   onCancel?: () => void;
 };
 
-type Host = Window & typeof globalThis & { __entLens?: { start: (options: LensStartOptions) => void; cancel: () => void } };
+type Host = Window & typeof globalThis & { __entLensScreenshot?: (masks:string[])=>Promise<string|undefined>; __entLens?: { start: (options: LensStartOptions) => void; cancel: () => void;configure:(options:{console:boolean;network:boolean})=>void;teardown:()=>void } };
 
-const collector = installCollector(window as Host);
+let collector:ReturnType<typeof installCollector>|null=null;
 let active: ReturnType<typeof startPicker> | null = null;
+const assetOrigin=new URL((document.currentScript as HTMLScriptElement).src).origin;
+let screenshotLoader:Promise<void>|null=null;
+
+async function screenshot(masks:string[]){
+  try{
+    screenshotLoader??=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=assetOrigin+'/lens-screenshot.js';script.onload=()=>resolve();script.onerror=()=>reject(Error('Screenshot unavailable'));document.head.append(script);setTimeout(()=>reject(Error('Screenshot timeout')),10000);});
+    await screenshotLoader;
+    return await (window as Host).__entLensScreenshot?.(masks);
+  }catch{return undefined;}
+}
 
 /** The page's own address, never its query string or fragment. */
 function pageAddress() {
@@ -22,8 +32,8 @@ function pageAddress() {
 }
 
 async function buildCapture(pick: LensPick, options: LensStartOptions): Promise<LensCapture> {
-  const snapshot = collector.snapshot();
-  const image = await captureImage(options.maskSelectors);
+  const snapshot = collector?.snapshot()??{consoleErrors:[],networkFailures:[]};
+  const image = options.screenshot===false?undefined:await screenshot(options.maskSelectors??[]);
   return {
     pageUrl: pageAddress(),
     viewport: { width: window.innerWidth, height: window.innerHeight },
@@ -35,23 +45,26 @@ async function buildCapture(pick: LensPick, options: LensStartOptions): Promise<
     consoleErrors: snapshot.consoleErrors,
     networkFailures: snapshot.networkFailures,
     image,
+    tag:pick.tag,
   };
 }
 
 function start(options: LensStartOptions) {
-  if (active) return;
+  if (active||!collector||collector.broken()) {options.onCancel?.();return;}
+  try{
   active = startPicker({
     host: window as Host,
     maskSelectors: options.maskSelectors,
     onPick: async pick => {
       active = null;
-      options.onCaptured(await buildCapture(pick, options));
+      try{options.onCaptured(await buildCapture(pick, options));}catch{options.onCancel?.();}
     },
     onCancel: () => {
       active = null;
       options.onCancel?.();
     },
   });
+  }catch{active=null;options.onCancel?.();}
 }
 
 function cancel() {
@@ -60,4 +73,4 @@ function cancel() {
   picker?.cancel();
 }
 
-(window as Host).__entLens = { start, cancel };
+(window as Host).__entLens = { start, cancel,configure:options=>{collector?.teardown();collector=installCollector(window as Host,options);},teardown:()=>{cancel();collector?.teardown();} };

@@ -995,10 +995,13 @@ export const lensSettings=pgTable('lens_settings',{
  screenshotEnabled:boolean('screenshot_enabled').notNull().default(true),
  consoleEnabled:boolean('console_enabled').notNull().default(true),
  networkEnabled:boolean('network_enabled').notNull().default(true),
+ replayEnabled:boolean('replay_enabled').notNull().default(false),
+ replayDefaultChecked:boolean('replay_default_checked').notNull().default(false),
+ replayRetentionDays:integer('replay_retention_days').notNull().default(30),
  maskSelectors:jsonb('mask_selectors').$type<string[]>().notNull().default([]),
  retentionDays:integer('retention_days').notNull().default(90),
  ...timestamps(),
-},t=>[check('lens_settings_retention_check',sql`${t.retentionDays} between 1 and 365`),check('lens_settings_mask_selectors_check',sql`jsonb_typeof(${t.maskSelectors}) = 'array' and jsonb_array_length(${t.maskSelectors}) <= 50`)]).enableRLS();
+},t=>[check('lens_settings_retention_check',sql`${t.retentionDays} between 1 and 365`),check('lens_settings_replay_retention_check',sql`${t.replayRetentionDays} between 1 and 365`),check('lens_settings_mask_selectors_check',sql`jsonb_typeof(${t.maskSelectors}) = 'array' and jsonb_array_length(${t.maskSelectors}) <= 50`)]).enableRLS();
 
 /** One technical capture per bug report. Deleting the request removes the report with it. */
 export const lensReports=pgTable('lens_reports',{
@@ -1019,6 +1022,8 @@ export const lensReports=pgTable('lens_reports',{
  networkFailures:jsonb('network_failures').$type<{method:string;path:string;status:number;durationMs:number}[]>().notNull().default([]),
  fingerprint:text('fingerprint').notNull(),
  reporterKey:text('reporter_key'),
+ reporterName:text('reporter_name'),
+ visitorLabel:text('visitor_label'),
  consentTechnical:boolean('consent_technical').notNull().default(false),
  expiresAt:timestamp('expires_at',{withTimezone:true}).notNull(),
  ...timestamps(),
@@ -1039,6 +1044,36 @@ export const lensReports=pgTable('lens_reports',{
  check('lens_reports_network_failures_check',sql`jsonb_typeof(${t.networkFailures}) = 'array' and jsonb_array_length(${t.networkFailures}) <= 20`),
  check('lens_reports_fingerprint_check',sql`length(${t.fingerprint}) = 64`),
  check('lens_reports_reporter_key_check',sql`${t.reporterKey} is null or ${t.reporterKey} ~ '^[0-9a-f]{64}$'`),
+ check('lens_reports_reporter_name_check',sql`${t.reporterName} is null or length(${t.reporterName}) <= 80`),
+ check('lens_reports_visitor_label_check',sql`${t.visitorLabel} is null or ${t.visitorLabel} ~ '^[0-9a-f]{4}$'`),
+]).enableRLS();
+
+export const lensReplays=pgTable('lens_replays',{
+ id:uuid('id').primaryKey().defaultRandom(),
+ workspaceId:uuid('workspace_id').notNull().references(()=>workspaces.id,{onDelete:'cascade'}),
+ lensReportId:uuid('lens_report_id'),
+ uploadedByUserId:uuid('uploaded_by_user_id').references(()=>users.id,{onDelete:'set null'}),
+ guestActorId:uuid('guest_actor_id').references(()=>guestActors.id,{onDelete:'set null'}),
+ objectKey:text('object_key').notNull(),
+ bytesCompressed:integer('bytes_compressed').notNull(),
+ durationMs:integer('duration_ms').notNull(),
+ eventCount:integer('event_count').notNull(),
+ recorderVersion:text('recorder_version').notNull(),
+ maskingProfile:text('masking_profile').notNull(),
+ status:text('status').$type<'pending'|'linked'>().notNull().default('pending'),
+ expiresAt:timestamp('expires_at',{withTimezone:true}).notNull(),
+ createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
+},t=>[
+ foreignKey({columns:[t.lensReportId,t.workspaceId],foreignColumns:[lensReports.id,lensReports.workspaceId]}).onDelete('cascade'),
+ unique('lens_replays_report_unique').on(t.workspaceId,t.lensReportId),
+ unique('lens_replays_object_key_unique').on(t.objectKey),
+ index('lens_replays_workspace_expiry_idx').on(t.workspaceId,t.expiresAt),
+ check('lens_replays_status_check',sql`(${t.status} = 'pending' and ${t.lensReportId} is null) or (${t.status} = 'linked' and ${t.lensReportId} is not null)`),
+ check('lens_replays_size_check',sql`${t.bytesCompressed} between 1 and 2000000`),
+ check('lens_replays_duration_check',sql`${t.durationMs} between 0 and 40000`),
+ check('lens_replays_event_count_check',sql`${t.eventCount} between 1 and 100000`),
+ check('lens_replays_version_check',sql`length(${t.recorderVersion}) between 1 and 64 and length(${t.maskingProfile}) between 1 and 64`),
+ check('lens_replays_object_scope_check',sql`${t.objectKey} = 'lens/' || ${t.workspaceId}::text || '/' || ${t.id}::text || '.json.gz'`),
 ]).enableRLS();
 
 export const pulseDuplicateHints=pgTable('pulse_duplicate_hint',{

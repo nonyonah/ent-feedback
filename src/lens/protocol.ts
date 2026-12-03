@@ -18,6 +18,7 @@ export type LensCapture = {
   consoleErrors: string[];
   networkFailures: LensNetworkFailure[];
   image?: string;
+  tag?: string;
 };
 
 /**
@@ -33,7 +34,7 @@ export const lensLimits = {
   elementText: 300,
   release: 64,
   userAgent: 512,
-  image: 900_000,
+  image: 2_700_000,
   pages: 2048,
 } as const;
 
@@ -68,6 +69,7 @@ export function validNetworkFailure(value: unknown): value is LensNetworkFailure
  */
 export function validCapture(value: unknown): value is LensCapture {
   if (!isRecord(value)) return false;
+  if(value.tag!==undefined&&(typeof value.tag!=='string'||!/^[a-z][a-z0-9-]{0,31}$/.test(value.tag)))return false;
   const viewport = value.viewport;
   if (!isRecord(viewport) || !finite(viewport.width) || !finite(viewport.height)) return false;
   if ((viewport.width as number) < 1 || (viewport.width as number) > 10_000) return false;

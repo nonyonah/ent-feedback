@@ -1,0 +1,7 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Lens capture test</title></head><body>
+<h1>Lens test page</h1><p>Use this only with a test workspace that has Lens enabled.</p>
+<button id="broken-button" onclick="console.error('Lens fixture: button failed');fetch('/missing-lens-fixture?token=PRIVATE_QUERY').catch(()=>{})">Trigger console error and failed fetch</button>
+<section data-ent-mask>PRIVATE MASKED CONTENT</section><input type="password" value="PRIVATE_PASSWORD">
+<p>Set the loader's origin and project key to your local Ent preview. Do not use a production workspace for synthetic reports.</p>
+<script src="http://localhost:3000/widget.js" data-project="lens-preview" data-board="product" data-lens="on" data-release="lens-test-1"></script>
+</body></html>

@@ -143,8 +143,9 @@
     };
   }
   // Lens: the host page picks the broken element and captures it; the iframe
-  // only ever receives the result. Nothing is read until the visitor asks.
+  // only ever receives the result.
   let lensState = "idle";
+  let lensConfig = null;
   function postToFrame(message) { if (frame.contentWindow) frame.contentWindow.postMessage(message, origin); }
   function stopLens(reason) { lensState = "idle"; setOpen(true, true); postToFrame({type:"ent:lens-cancelled",reason:reason}); }
   function loadLens() {
@@ -153,10 +154,11 @@
     tag.src = origin + "/lens.js";
     tag.async = true;
     tag.setAttribute("data-ent-lens", "");
+    tag.onload = () => { try { window.__entLens?.configure({console:lensConfig.console,network:lensConfig.network}); } catch {} };
     document.head.append(tag);
   }
   function startLens(request) {
-    if (!lensEnabled) return stopLens("unavailable");
+    if (!lensEnabled || !lensConfig?.lens) return stopLens("unavailable");
     if (lensState === "picking") return;
     lensState = "picking";
     setOpen(false, true, false);
@@ -165,13 +167,14 @@
     (function begin() {
       const api = window.__entLens;
       if (!api) { if (attempts++ < 50) { setTimeout(begin, 60); return; } return stopLens("unavailable"); }
-      const masks = Array.isArray(request && request.maskSelectors) ? request.maskSelectors.filter(item => typeof item === "string").slice(0, 50) : [];
-      api.start({
+      const masks = lensConfig.mask_selectors;
+      try { api.start({
+        screenshot: lensConfig.screenshot,
         release: typeof request?.release === "string" ? request.release.slice(0, 64) : lensRelease,
         maskSelectors: masks,
         onCaptured: capture => { lensState = "idle"; setOpen(true, true); postToFrame(Object.assign({type:"ent:lens-captured"}, capture)); },
         onCancel: () => stopLens()
-      });
+      }); } catch { stopLens("unavailable"); }
     })();
   }
   button.addEventListener("click", event => {if(!open)publicEvent("widget_opened");setOpen(!open, event.detail === 0);});
@@ -198,5 +201,14 @@
   setAnalyticsConsent(script.dataset.analyticsConsent === "granted");
   root.append(frame, button);
   document.body.append(root);
+  if (lensEnabled) {
+    try {
+    fetch(origin + "/api/public/lens-config?project=" + encodeURIComponent(project), {signal:AbortSignal.timeout(8000)})
+      .then(response => response.ok ? response.json() : null)
+      .then(config => { if (!config?.lens || ["lens","screenshot","console","network","replay"].some(key=>typeof config[key]!=="boolean") || !Array.isArray(config.mask_selectors) || !config.mask_selectors.every(item=>typeof item==="string"&&item.length<=200) || config.mask_selectors.length>50) return;
+        lensConfig=config;loadLens();
+      }).catch(()=>{});
+    } catch {}
+  }
   followSystem();
 })();

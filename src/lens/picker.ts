@@ -1,6 +1,7 @@
 import { lensLimits, trimmed, type LensElementBox } from './protocol';
 
 export type LensPick = {
+  tag:string;
   selector: string;
   elementText: string;
   elementBox: LensElementBox;
@@ -26,7 +27,7 @@ export function isSkippable(element: Element, maskSelectors: string[] = []) {
 
 /** A short, stable path: the id when it is unique, otherwise tag and position. */
 export function lensSelector(element: Element) {
-  if (element.id && !OWN_IDS.includes(element.id)) return '#' + CSS.escape(element.id);
+  if (element.id && !OWN_IDS.includes(element.id)) return trimmed('#' + CSS.escape(element.id),lensLimits.selector);
   const parts: string[] = [];
   let node: Element | null = element;
   for (let depth = 0; node && depth < 4; depth++) {
@@ -63,7 +64,7 @@ export function lensBox(element: Element): LensElementBox {
   return { x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) };
 }
 
-const OVERLAY_CSS = ':host{all:initial}div{position:fixed;inset:0;pointer-events:none;z-index:2147483001;font:500 12px/16px system-ui,sans-serif}i{position:absolute;border:2px solid #6366f1;border-radius:4px;background:rgba(99,102,241,.12);box-shadow:0 0 0 1px rgba(0,0,0,.06);transition:all .06s linear}b{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:8px 14px;border-radius:999px;background:#18181b;color:#fff;font:500 12px/16px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.24)}';
+const OVERLAY_CSS = ':host{all:initial}div{position:fixed;inset:0;pointer-events:none;z-index:2147483001;font:500 12px/16px system-ui,sans-serif}i{position:absolute;border:2px solid #6366f1;border-radius:4px;background:rgba(99,102,241,.12);box-shadow:0 0 0 1px rgba(0,0,0,.06)}b{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:8px 14px;border-radius:999px;background:#18181b;color:#fff;font:500 12px/16px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.24)}';
 
 /**
  * The picker sits above the page in a shadow root so the host's styles cannot
@@ -73,6 +74,7 @@ const OVERLAY_CSS = ':host{all:initial}div{position:fixed;inset:0;pointer-events
 export function startPicker(options: { host: Host; maskSelectors?: string[]; onPick: (pick: LensPick) => void; onCancel: () => void }) {
   const { host } = options;
   const maskSelectors = options.maskSelectors ?? [];
+  for(const selector of maskSelectors)host.document.querySelector(selector);
   const container = host.document.createElement('div');
   container.id = 'ent-lens-overlay';
   const shadow = container.attachShadow({ mode: 'closed' });
@@ -85,22 +87,21 @@ export function startPicker(options: { host: Host; maskSelectors?: string[]; onP
   layer.append(outline, hint);
   shadow.append(style, layer);
   host.document.body.append(container);
-  let target: Element | null = null;
   let finished = false;
   const move = (event: PointerEvent) => {
+    try{
     const element = host.document.elementFromPoint(event.clientX, event.clientY);
     if (!element || isSkippable(element, maskSelectors)) {
-      target = null;
       outline.style.display = 'none';
       return;
     }
-    target = element;
     const rect = element.getBoundingClientRect();
     outline.style.display = 'block';
     outline.style.left = rect.left + 'px';
     outline.style.top = rect.top + 'px';
     outline.style.width = rect.width + 'px';
     outline.style.height = rect.height + 'px';
+    }catch{if(!stop())options.onCancel();}
   };
   const stop = () => {
     if (finished) return true;
@@ -115,19 +116,21 @@ export function startPicker(options: { host: Host; maskSelectors?: string[]; onP
     if (stop()) return;
     event.preventDefault();
     event.stopPropagation();
-    const element = target
-      ?? (event.target instanceof Element ? event.target : null)
+    try{
+    const element = (event.target instanceof Element ? event.target : null)
       ?? host.document.elementFromPoint(event.clientX, event.clientY);
     if (!(element instanceof Element) || isSkippable(element, maskSelectors)) {
       options.onCancel();
       return;
     }
-    options.onPick({ selector: lensSelector(element), elementText: lensText(element, maskSelectors), elementBox: lensBox(element) });
+    options.onPick({ tag:element.tagName.toLowerCase(),selector: lensSelector(element), elementText: lensText(element, maskSelectors), elementBox: lensBox(element) });
+    }catch{options.onCancel();}
   };
   const key = (event: KeyboardEvent) => {
     if (event.key !== 'Escape') return;
     if (stop()) return;
     event.preventDefault();
+    event.stopPropagation();
     options.onCancel();
   };
   host.document.addEventListener('pointermove', move, true);

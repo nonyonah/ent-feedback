@@ -1,17 +1,14 @@
-// Bundles the Lens host module into the one file the widget loads from a
-// customer site. Kept out of the Next build on purpose: it must arrive as a
-// single classic script with no module graph of its own.
 import { build } from 'esbuild';
 
-await build({
-  entryPoints: ['src/lens/index.ts'],
+for(const [entry,outfile] of [['index','lens'],['screenshot','lens-screenshot'],['replay','lens-replay']])await build({
+  entryPoints: ['src/lens/'+entry+'.ts'],
   bundle: true,
   format: 'iife',
   target: 'es2019',
   minify: true,
   legalComments: 'none',
-  outfile: 'public/lens.js',
+  outfile: 'public/'+outfile+'.js',
   define: { 'process.env.NODE_ENV': '"production"' },
 });
 
-console.log('public/lens.js written');
+console.log('Lens host, lazy screenshot and disabled replay bundles written');

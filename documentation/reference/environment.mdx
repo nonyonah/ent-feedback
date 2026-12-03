@@ -11,6 +11,21 @@ cp .env.example .env.local
 
 `DATABASE_URL` is the only variable the server refuses to start without. Clerk keys are required for sign-in and the dashboard, R2 keys for attachments, Bachs keys for billing and SendByte keys for email. Everything else degrades quietly when unset. Never commit `.env.local`.
 
+## What each group covers
+
+| Group | Variables | What breaks without them |
+| --- | --- | --- |
+| App | `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPPORT_WORKSPACE_SLUG`, `NEXT_PUBLIC_SUPPORT_BOARD_SLUG` | Public links, absolute attachment URLs and the landing page’s support widget. |
+| Database | `DATABASE_URL`, `DATABASE_POOL_MAX`, `DATABASE_MIGRATION_URL` | The app does not start. The pool default is 20; a request inside a transaction must not open a second connection. |
+| Sign-in | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SIGNING_SECRET` | Sign-in, the dashboard and member sync. |
+| Attachments | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Uploads and reads of feedback images, Lens screenshots and private replays. `R2_PUBLIC_BASE_URL` is optional and unused by the app; screenshots are served through `/api/attachments/<id>`, so the bucket stays private and its public-access toggle does not need to be on. |
+| Email | `SENDBYTE_API_KEY`, `EMAIL_FROM`, `LIFECYCLE_EMAILS_ENABLED`, `EMAIL_UNSUBSCRIBE_SECRET` | Replies, confirmations, digests and unsubscribe links. |
+| Integrations | `INTEGRATION_ENCRYPTION_KEY` with the Slack, Linear, Discord and GitHub keys | Each connection separately. Rotating the encryption key without re-encrypting stored secrets disconnects them all. |
+| AI | `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`, optional `AI_EMBEDDING_MODEL` | [Pulse summaries](/guides/pulse), changelog drafts and feedback classification. Pulse clusters work without an embedding model; setting one improves how requests group. Chat replies use the separate `CHAT_AI_*` keys. |
+| Lens and Pulse | `NEXT_PUBLIC_LENS_ENABLED`, `NEXT_PUBLIC_PULSE_ENABLED` | The feature stays off for every workspace, whatever its own settings say. Both default to `false`. |
+| Analytics | `NEXT_PUBLIC_ANALYTICS_ENABLED`, `ANALYTICS_ENABLED`, `NEXT_PUBLIC_POSTHOG_*`, `POSTHOG_SERVER_*`, `ANALYTICS_VISITOR_SALT` | Product analytics. Nothing is collected before browser consent, and `ANALYTICS_VISITOR_SALT` is what keeps board-scoped visitor continuity. |
+| Jobs | `CRON_SECRET`, `SLACK_SIGNING_SECRET` | The notification-jobs route and Slack request verification. |
+
 ## Write .env.local from the machine environment
 
 A machine that already exposes the variables in its process, such as a remote or managed workspace, can write them to a file, since Next.js reads `.env` files rather than the process environment:

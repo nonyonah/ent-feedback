@@ -10,7 +10,7 @@ import {TopicChips} from './topic-chips';
 import {useEffect,useRef,useState} from 'react';
 import {useRouter,useSearchParams,usePathname} from 'next/navigation';
 import Link from 'next/link';
-import {ChatIcon,TrayIcon,MessagesIcon} from '@/components/icons';
+import {ChatIcon,QueueIcon,MessagesIcon} from '@/components/icons';
 import {useProject} from '@/components/feedback/project-provider';
 import {useSidebar,SidebarTrigger,SidebarGroup,SidebarGroupLabel,SidebarMenu,SidebarMenuItem,SidebarMenuButton} from '@/components/ui/sidebar';
 import {Button} from '@/components/ui/button';
@@ -37,7 +37,7 @@ export function ConversationsInbox(){
 }
 type ConversationFilter='queue'|'open'|'all';
 function conversationFilter(value:string|null):ConversationFilter{return value==='queue'||value==='open'?value:'all';}
-const conversationViews=[{id:'queue',label:'Queue',Icon:TrayIcon},{id:'open',label:'Open',Icon:ChatIcon},{id:'all',label:'All',Icon:MessagesIcon}] as const;
+const conversationViews=[{id:'queue',label:'Queue',Icon:QueueIcon},{id:'open',label:'Open',Icon:ChatIcon},{id:'all',label:'All',Icon:MessagesIcon}] as const;
 function ScopedInbox({filter}:{filter:ConversationFilter}){
  const {project}=useProject();const [rows,setRows]=useState<Row>([]);const [loaded,setLoaded]=useState(false);const query=useSearchParams().get('conversation');const [selected,setSelected]=useState<string|null>(query);const [mobileDetail,setMobileDetail]=useState(Boolean(query));
  const [now,setNow]=useState(0);
@@ -58,7 +58,7 @@ export function ConversationsNavigation(){const {project}=useProject();return <A
 function ActiveConversationsNavigation(){
  const {project}=useProject();const active=usePathname()==='/dashboard/conversations';const filter=conversationFilter(useSearchParams().get('view'));const {setOpenMobile}=useSidebar();const [count,setCount]=useState(0);
  useChatPolling(async signal=>{const data=unwrap(await countUnreadConversationsAction(project.id));if(!signal.aborted)setCount(data);},true,60000);
- return <SidebarGroup data-tour="conversations" className="p-0"><SidebarGroupLabel className="mb-1.5 h-auto px-2 text-[11px] font-semibold uppercase leading-4 tracking-[0.5px] text-muted-foreground">Conversations</SidebarGroupLabel><SidebarMenu className="gap-px">{conversationViews.map(view=><SidebarMenuItem key={view.id}><SidebarMenuButton className="h-11 gap-2.5 rounded-xl px-2 text-[13px] font-medium tracking-[-0.065px] text-muted-foreground hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent data-[active=true]:text-foreground md:h-[30px]" isActive={active&&filter===view.id} aria-current={active&&filter===view.id?'page':undefined} render={<Link prefetch={true} href={'/dashboard/conversations?view='+view.id}/>} onClick={()=>setOpenMobile(false)}><view.Icon className="size-[15px] shrink-0"/><span>{view.label}</span>{view.id==='all'&&count>0&&<span aria-label={count+' unread conversations'} className="ml-auto flex h-4 min-w-4 shrink-0 items-center justify-center rounded-[5px] bg-primary px-1 text-[11px] font-medium leading-none tabular-nums text-primary-foreground">{count}</span>}</SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu></SidebarGroup>;
+ return <SidebarGroup data-tour="conversations" className="p-0"><SidebarGroupLabel className="mb-1.5 h-auto px-2 text-[11px] font-semibold uppercase leading-4 tracking-[0.5px] text-muted-foreground">Conversations</SidebarGroupLabel><SidebarMenu className="gap-px">{conversationViews.map(view=><SidebarMenuItem key={view.id}><SidebarMenuButton className="h-11 gap-2.5 rounded-lg px-2.5 text-[13px] font-medium tracking-[-0.065px] text-muted-foreground hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent data-[active=true]:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar transition-none md:h-8" isActive={active&&filter===view.id} aria-current={active&&filter===view.id?'page':undefined} render={<Link prefetch={true} href={'/dashboard/conversations?view='+view.id}/>} onClick={()=>setOpenMobile(false)}><view.Icon className="size-[15px] shrink-0"/><span>{view.label}</span>{view.id==='all'&&count>0&&<span aria-label={count+' unread conversations'} className="ml-auto flex h-4 min-w-4 shrink-0 items-center justify-center rounded-[5px] bg-primary px-1 text-[11px] font-medium leading-none tabular-nums text-primary-foreground">{count}</span>}</SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu></SidebarGroup>;
 }
 
 function ConversationStatus({status}:{status:ChatSnapshot['status']}){

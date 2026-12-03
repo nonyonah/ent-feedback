@@ -159,3 +159,7 @@ export function EyeOffIcon(props:IconProps){return <HugeiconsIcon icon={EyeOffDa
 
 import TrashData from "@hugeicons/core-free-icons/Delete02Icon";
 export function TrashIcon(props:IconProps){return <HugeiconsIcon icon={TrashData} size={16} strokeWidth={2.25} aria-hidden="true" data-icon-library="hugeicons" {...props}/>;}
+import PulseData from "@hugeicons/core-free-icons/ChartLineData01Icon";
+export function PulseIcon(props:IconProps){return <HugeiconsIcon icon={PulseData} size={16} strokeWidth={2.25} aria-hidden="true" data-icon-library="hugeicons" {...props}/>;}
+import QueueData from "@hugeicons/core-free-icons/Queue01Icon";
+export function QueueIcon(props:IconProps){return <HugeiconsIcon icon={QueueData} size={16} strokeWidth={2.25} aria-hidden="true" data-icon-library="hugeicons" {...props}/>;}

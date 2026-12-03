@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { loadLensSettingsAction, saveLensSettingsAction } from "@/server/actions/lens";
 import { useProject } from "@/components/feedback/project-provider";
 import { SettingsLoading, SettingsSaveFeedback } from "@/components/feedback/settings-layout";
@@ -37,6 +38,7 @@ function LensSettingsForm() {
   const { project } = useProject();
   const [form, setForm] = React.useState<LensForm | null>(null);
   const [masks, setMasks] = React.useState("");
+  const [savedValue, setSavedValue] = React.useState("");
   const [state, setState] = React.useState<"idle" | "saving" | "saved" | "error">("idle");
   const [error, setError] = React.useState("");
   const [loadError, setLoadError] = React.useState(false);
@@ -51,6 +53,7 @@ function LensSettingsForm() {
       setLoadError(false);
       setForm({ ...DEFAULTS, ...value });
       setMasks(value.maskSelectors.join("\n"));
+      setSavedValue(JSON.stringify({ ...DEFAULTS, ...value }));
     }).catch(() => { if (!cancelled) setLoadError(true); });
     return () => {
       cancelled = true;
@@ -59,7 +62,13 @@ function LensSettingsForm() {
 
   if (loadError) return <LoadFailure resource="Lens settings" onRetry={() => setAttempt(value => value + 1)} />;
   if (!form) return <SettingsLoading />;
-  const set = <K extends keyof LensForm>(key: K, value: LensForm[K]) => setForm(current => (current ? { ...current, [key]: value } : current));
+  const maskSelectors = masks.split("\n").map(line => line.trim()).filter(Boolean).slice(0, 50);
+  const dirty = JSON.stringify({ ...form, maskSelectors }) !== savedValue;
+  const set = <K extends keyof LensForm>(key: K, value: LensForm[K]) => {
+    setState("idle");
+    setError("");
+    setForm(current => (current ? { ...current, [key]: value } : current));
+  };
   const save = async () => {
     setState("saving");
     setError("");
@@ -68,17 +77,24 @@ function LensSettingsForm() {
       .map(line => line.trim())
       .filter(Boolean)
       .slice(0, 50);
-    const result = await saveLensSettingsAction(project.id, { ...form, maskSelectors });
-    if (!result.ok) {
+    try {
+      const result = await saveLensSettingsAction(project.id, { ...form, maskSelectors });
+      if (!result.ok) {
+        setState("error");
+        setError(result.error.message);
+        return;
+      }
+      setState("saved");
+      setSavedValue(JSON.stringify({ ...form, maskSelectors }));
+    } catch {
       setState("error");
-      setError(result.error.message);
-      return;
+      setError("Lens settings couldn’t be saved. Please try again.");
     }
-    setState("saved");
   };
 
   return (
-    <fieldset disabled={state === "saving"} className="contents">
+    <fieldset disabled={state === "saving"} className="flex min-w-0 flex-col gap-6 border-t border-border/60 pt-8 [&_[data-slot=settings-card]>[data-slot=settings-row]+[data-slot=settings-row]]:border-t [&_[data-slot=settings-card]>[data-slot=settings-row]+[data-slot=settings-row]]:border-border/60">
+      <div className="flex items-start justify-between gap-4 px-4"><div><p className="text-sm font-semibold">Visual bug reports</p><p className="mt-1 text-[13px] leading-5 text-muted-foreground">Capture the context your team needs, with privacy controls built in.</p></div><span className="shrink-0 rounded-full bg-control-quiet px-2.5 py-1 text-xs font-medium">{form.enabled ? "Lens enabled" : "Lens off"}</span></div>
       <SettingGroup title="Lens · Visual bug reports">
         <SettingRow title="Enable Lens" description="Let visitors capture the page when they report a bug. Off by default.">
           <Switch checked={form.enabled} onCheckedChange={value => set("enabled", value)} aria-label="Enable Lens" />
@@ -93,7 +109,7 @@ function LensSettingsForm() {
           <Switch checked={form.networkEnabled} onCheckedChange={value => set("networkEnabled", value)} disabled={!form.enabled} aria-label="Collect failed requests" />
         </SettingRow>
       </SettingGroup>
-      <p className="px-4 text-[13px] leading-5 text-muted-foreground">Your widget embed must include <code>{'data-lens="on"'}</code> to capture the host page. Turn Lens on here, then add that attribute to your installed widget script.</p>
+      <div className="rounded-xl border border-border/60 bg-control-quiet p-4 text-[13px] leading-5"><p className="font-medium">Installation required</p><p className="mt-1 text-muted-foreground">Turn Lens on here, then add <code className="rounded bg-background px-1 py-0.5 text-xs">{'data-lens="on"'}</code> to your installed widget script to capture the host page.</p><Link href="/dashboard/share#widget-embed" className="mt-2 inline-block font-medium underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">View installation instructions →</Link></div>
       <SettingGroup title="Private replay">
         <SettingRow title="Enable replay" description="Let visitors include the last 30 seconds with text hidden. Replay stays private to your workspace.">
           <Switch checked={form.replayEnabled} onCheckedChange={value => set("replayEnabled", value)} disabled={!form.enabled} aria-label="Enable replay" />
@@ -110,7 +126,7 @@ function LensSettingsForm() {
           <textarea
             aria-label="Masked selectors"
             value={masks}
-            onChange={event => setMasks(event.target.value)}
+            onChange={event => { setMasks(event.target.value); setState("idle"); setError(""); }}
             rows={4}
             placeholder="[data-private]&#10;.billing-total"
             className="w-full min-w-56 resize-none rounded-lg border border-border bg-background px-3 py-2 font-mono text-[12px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -129,9 +145,11 @@ function LensSettingsForm() {
         </SettingRow>
       </SettingGroup>
       {error ? <ErrorNotice>{error}</ErrorNotice> : null}
-      <div className="flex items-center gap-3">
-        <Button onClick={save} disabled={state === "saving"}>Save Lens settings</Button>
-        <SettingsSaveFeedback error={state === "error" ? error : undefined} />{state === "saved" ? <span className="text-xs text-muted-foreground">Saved</span> : null}
+      <div className="flex flex-wrap items-center justify-end gap-3 px-4">
+        <span role="status" className="mr-auto text-xs text-muted-foreground">{state === "saving" ? "Saving…" : dirty ? "Unsaved Lens changes" : state === "saved" ? "Lens settings saved" : "No unsaved changes"}</span>
+        <Button size="sm" variant="ghost" disabled={!dirty} onClick={() => { const value = JSON.parse(savedValue) as LensForm; setForm(value); setMasks(value.maskSelectors.join("\n")); setState("idle"); setError(""); }}>Discard Lens changes</Button>
+        <Button size="sm" onClick={save} disabled={state === "saving" || !dirty}>Save Lens settings</Button>
+        <SettingsSaveFeedback error={state === "error" ? error : undefined} />
       </div>
     </fieldset>
   );

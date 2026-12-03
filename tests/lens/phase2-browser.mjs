@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
-import {readFile,readdir,mkdir,writeFile} from 'node:fs/promises';
+import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {build} from 'esbuild';
 const require=createRequire(import.meta.url);
 
@@ -12,7 +12,7 @@ test('Phase 2 real host picker screenshot and embed form',{timeout:120000},async
     b.onResolve({filter:/^@\/(server\/actions\/lens|components\/feedback\/project-provider)$/},a=>({path:a.path,namespace:'fixture'}));
     b.onLoad({filter:/.*/,namespace:'fixture'},a=>({contents:a.path.includes('project-provider')?`export const useProject=()=>({project:{id:'00000000-0000-4000-8000-000000000001'},activeBoard:{id:'00000000-0000-4000-8000-000000000002'},publicUser:null,widgetSettings:{details:'optional',name:!new URL(location.href).searchParams.has('noname')}});`:`export const loadLensCaptureConfigAction=async()=>({ok:true,data:{enabled:true,maskSelectors:['.private']}});export const createLensReportAction=async(workspace,input)=>{window.submissions??=[];window.submissions.push(input);return {ok:true,data:{id:'fixture'}}};`}));
   }}]});
-  let css='';for(const file of await readdir('.next/static/css'))if(file.endsWith('.css'))css+=await readFile('.next/static/css/'+file,'utf8');
+  const postcss=require('postcss');const tailwind=require('@tailwindcss/postcss');const css=(await postcss([tailwind()]).process(await readFile('src/app/globals.css','utf8'),{from:process.cwd()+'/src/app/globals.css'})).css;
   const requests=[];
   const server=createServer(async(req,res)=>{
     const url=new URL(req.url,'http://localhost:18767');requests.push(url.pathname);

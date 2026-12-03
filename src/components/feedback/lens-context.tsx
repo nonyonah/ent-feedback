@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { useProject } from "@/components/feedback/project-provider";
 import { features } from "@/lib/features";
 import { CameraIcon } from "@/components/icons";
+import {lensAgentPrompt} from '@/lib/lens-agent-prompt';
 
 type Report = {
   screenshotId: string | null;
@@ -38,12 +39,12 @@ type Report = {
  */
 const LensPlayer = dynamic(() => import("./lens-player"), { ssr: false });
 
-export function LensContext({ feedbackId, onOpenRequest }: { feedbackId: string; onOpenRequest?: (id: string) => void }) {
+export function LensContext({ feedbackId, feedback, onOpenRequest }: { feedbackId: string; feedback?: {title: string; description: string}; onOpenRequest?: (id: string) => void }) {
   const { project } = useProject();
-  return <LensContextContent key={project.id + feedbackId} feedbackId={feedbackId} workspaceId={project.id} onOpenRequest={onOpenRequest} />;
+  return <LensContextContent key={project.id + feedbackId} feedbackId={feedbackId} feedback={feedback} workspaceId={project.id} onOpenRequest={onOpenRequest} />;
 }
 
-function LensContextContent({ feedbackId, workspaceId, onOpenRequest }: { feedbackId: string; workspaceId: string; onOpenRequest?: (id: string) => void }) {
+function LensContextContent({ feedbackId, feedback, workspaceId, onOpenRequest }: { feedbackId: string; feedback?: {title: string; description: string}; workspaceId: string; onOpenRequest?: (id: string) => void }) {
   const [report, setReport] = React.useState<Report | null | undefined>(undefined);
   const [similar, setSimilar] = React.useState<{ id: string; title: string; createdAt: Date }[]>([]);
   const [copyStatus, setCopyStatus] = React.useState("");
@@ -79,7 +80,7 @@ function LensContextContent({ feedbackId, workspaceId, onOpenRequest }: { feedba
         <Image unoptimized width={report.viewportW} height={report.viewportH} src={`/api/attachments/${encodeURIComponent(report.screenshotId)}`} alt="Masked page captured by Lens" className="block h-full w-full object-fill" />
         {outline ? <span aria-label="Selected element" className="pointer-events-none absolute border-2 border-primary bg-primary/10" style={{ left: `${outline.left}%`, top: `${outline.top}%`, width: `${Math.max(0, outline.right - outline.left)}%`, height: `${Math.max(0, outline.bottom - outline.top)}%` }} /> : null}
       </div> : null}
-      {report.replay ? <LensPlayer key={report.replay.id} workspaceId={workspaceId} replayId={report.replay.id} cursor={report.cursor} /> : null}
+      {report.replay ? <LensPlayer key={report.replay.id} workspaceId={workspaceId} replayId={report.replay.id} cursor={report.cursor} /> : <p className="mt-3 text-[12px] leading-5 text-muted-foreground">No replay was attached to this report. Enable replay in Widget settings and include it when sending a new report.</p>}
       <dl className="mt-2.5 grid gap-1.5 text-[12px] leading-4">
         <div className="flex gap-2"><dt className="w-16 shrink-0 text-muted-foreground">Page</dt><dd className="truncate font-mono text-[11px]">{report.pagePath}</dd></div>
         {report.selector ? <div className="flex gap-2"><dt className="w-16 shrink-0 text-muted-foreground">Element</dt><dd className="truncate font-mono text-[11px]">{report.selector}</dd></div> : null}
@@ -111,8 +112,7 @@ function LensContextContent({ feedbackId, workspaceId, onOpenRequest }: { feedba
       ) : null}
       {!report.consentTechnical ? <p className="mt-3 text-[11px] text-muted-foreground">The visitor did not include technical details.</p> : null}
       <div className="mt-3 flex items-center gap-2"><Button size="xs" variant="outline" onClick={async () => {
-        const context = { pagePath: report.pagePath, viewport: { width: report.viewportW, height: report.viewportH }, browser: report.browser, release: report.release, selector: report.selector, elementBox: report.elementBox, consoleErrors: report.consentTechnical ? report.consoleErrors : [], networkFailures: report.consentTechnical ? report.networkFailures : [] };
-        try { await navigator.clipboard.writeText(JSON.stringify(context, null, 2)); setCopyStatus("Copied"); } catch { setCopyStatus("Could not copy"); }
+        try { await navigator.clipboard.writeText(lensAgentPrompt(feedback, report)); setCopyStatus("Prompt copied"); } catch { setCopyStatus("Could not copy"); }
       }}>Copy for agent</Button><span role="status" className="text-xs text-muted-foreground">{copyStatus}</span></div>
       {onOpenRequest && similar.length ? <div className="mt-3"><p className="text-[11px] font-medium text-muted-foreground">Similar reports</p><ul>{similar.map(item => <li key={item.id}><Button variant="link" size="xs" className="max-w-full justify-start truncate" onClick={() => onOpenRequest(item.id)}>{item.title}</Button></li>)}</ul></div> : null}
     </section>

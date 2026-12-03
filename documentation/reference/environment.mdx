@@ -16,7 +16,7 @@ cp .env.example .env.local
 | Group | Variables | What breaks without them |
 | --- | --- | --- |
 | App | `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPPORT_WORKSPACE_SLUG`, `NEXT_PUBLIC_SUPPORT_BOARD_SLUG` | Public links, absolute attachment URLs and the landing page’s support widget. |
-| Database | `DATABASE_URL`, `DATABASE_POOL_MAX`, `DATABASE_MIGRATION_URL` | The app does not start. The pool default is 20; a request inside a transaction must not open a second connection. |
+| Database | `DATABASE_URL`, plus optional `DATABASE_POOL_MAX` and `DATABASE_MIGRATION_URL` | Without `DATABASE_URL` the app does not start. The pool defaults to 20; a request inside a transaction must not open a second connection. Migrations derive a direct connection from `DATABASE_URL` when `DATABASE_MIGRATION_URL` is unset. |
 | Sign-in | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SIGNING_SECRET` | Sign-in, the dashboard and member sync. |
 | Attachments | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Uploads and reads of feedback images, Lens screenshots and private replays. `R2_PUBLIC_BASE_URL` is optional and unused by the app; screenshots are served through `/api/attachments/<id>`, so the bucket stays private and its public-access toggle does not need to be on. |
 | Email | `SENDBYTE_API_KEY`, `EMAIL_FROM`, `LIFECYCLE_EMAILS_ENABLED`, `EMAIL_UNSUBSCRIBE_SECRET` | Replies, confirmations, digests and unsubscribe links. |

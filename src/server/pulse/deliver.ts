@@ -29,17 +29,22 @@ export function pulseDigestWeekLabel(payload:DigestPayload){
   return dayFormat.format(since)+' – '+dayFormat.format(last);
 }
 
+/** Citation markers are internal references; Slack and email read the text without them. */
+function plain(value:string|null|undefined){
+  return (value??'').replace(/\[cite:[^\]\r\n]+\]/g,'').replace(/\s+([.,;:!?])/g,'$1').replace(/\s{2,}/g,' ').trim();
+}
+
 function themes(payload:DigestPayload){
   const narrated=(payload.narratives??[]).flatMap(narrative=>{
-    const label=narrative.label?.trim();
+    const label=plain(narrative.label);
     if(!label)return [];
-    const detail=narrative.explanation?.map(part=>part.trim()).filter(Boolean)[0];
+    const detail=plain(narrative.explanation?.find(part=>plain(part)));
     return [detail?label+' — '+detail:label];
   });
   if(narrated.length)return narrated;
   return (payload.topClusters??[]).map(cluster=>{
     const count=cluster.members?.length??0;
-    return (cluster.label?.trim()||'Untitled theme')+(count?` (${count} report${count===1?'':'s'})`:'');
+    return (plain(cluster.label)||'Untitled theme')+(count?` (${count} report${count===1?'':'s'})`:'');
   });
 }
 

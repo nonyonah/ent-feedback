@@ -1,8 +1,8 @@
 import 'server-only';
 import {randomUUID} from 'node:crypto';
-import {and, asc, eq, gte, isNull, lt, lte, sql} from 'drizzle-orm';
+import {and, asc, eq, gte, isNull, lt, lte, sql, type SQL} from 'drizzle-orm';
 import {z} from 'zod';
-import {getDb} from '@/server/db/client';
+import {getDb,type Queryable} from '@/server/db/client';
 import {feedback, jobs, pulseDigests, pulseLlmLogs, workspaceAiSettings} from '@/server/db/schema';
 import {features} from '@/lib/features';
 import {getServerEnv} from '@/server/env';
@@ -52,14 +52,29 @@ export async function regeneratePulseDigest(workspaceId:string,now=new Date()){
 }
 
 /** Drains due digest jobs, including retries the weekly stage left parked. */
+/**
+ * A worker that died leaves a running lease no digest recovers on its own.
+ * Reclaim expired leases inside the caller's transaction, and when the job has
+ * no attempts left, fail its digest too so the UI stops saying "Preparing".
+ */
+async function reclaimPulseLeases(tx:Queryable,scope:SQL|undefined,now:Date){
+ const rows=await tx.select({id:jobs.id,payload:jobs.payload,attempts:jobs.attempts,maxAttempts:jobs.maxAttempts}).from(jobs)
+  .where(and(scope,eq(jobs.status,'running'),lt(jobs.lockedAt,new Date(now.getTime()-10*60000)))!).for('update',{skipLocked:true});
+ for(const row of rows){
+  const exhausted=row.attempts>=row.maxAttempts;
+  await tx.update(jobs).set({status:exhausted?'failed':'pending',lockedAt:null,...(exhausted?{lastError:'Pulse lease expired'}:{}),updatedAt:now}).where(and(scope,eq(jobs.id,row.id))!);
+  if(!exhausted)continue;
+  const {workspaceId,digestId}=jobPayload.parse(row.payload);
+  await tx.update(pulseDigests).set({status:'failed',updatedAt:now}).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.id,digestId)));
+ }
+}
+
 export async function processPendingPulseDigests(limit=1){
   if(!features.pulse)return {processed:0};
   const now=new Date(),db=getDb(),batch=Math.max(1,Math.min(5,limit));
   const due=await db.transaction(async tx=>{
     // A worker that timed out leaves a running lease the digest never recovers on its own.
-    const expired=and(eq(jobs.type,type),eq(jobs.status,'running'),lt(jobs.lockedAt,new Date(now.getTime()-10*60000)));
-    await tx.update(jobs).set({status:'failed',lockedAt:null,lastError:'Pulse lease expired',updatedAt:now}).where(and(expired,sql`${jobs.attempts}>=${jobs.maxAttempts}`));
-    await tx.update(jobs).set({status:'pending',lockedAt:null,updatedAt:now}).where(and(expired,sql`${jobs.attempts}<${jobs.maxAttempts}`));
+    await reclaimPulseLeases(tx,and(eq(jobs.type,type)),now);
     return tx.select({id:jobs.id,payload:jobs.payload}).from(jobs)
       .where(and(eq(jobs.type,type),eq(jobs.status,'pending'),lte(jobs.runAt,now),sql`${jobs.attempts}<${jobs.maxAttempts}`))
       .orderBy(asc(jobs.runAt),asc(jobs.id)).limit(batch).for('update',{skipLocked:true});
@@ -106,9 +121,7 @@ export async function processPulseDigest(workspaceId:string,digestId:string,now=
   const db=getDb();
   const scope=and(sql`${jobs.payload}->>'workspaceId' = ${workspaceId}`,sql`${jobs.payload}->>'digestId' = ${digestId}`,eq(jobs.type,type));
   const [job]=await db.transaction(async tx=>{
-    const expired=and(scope,eq(jobs.status,'running'),lt(jobs.lockedAt,new Date(now.getTime()-10*60000)));
-    await tx.update(jobs).set({status:'failed',lockedAt:null,lastError:'Pulse lease expired',updatedAt:now}).where(and(expired,sql`${jobs.attempts}>=${jobs.maxAttempts}`));
-    await tx.update(jobs).set({status:'pending',lockedAt:null,updatedAt:now}).where(and(expired,sql`${jobs.attempts}<${jobs.maxAttempts}`));
+    await reclaimPulseLeases(tx,scope,now);
     const [next]=await tx.select().from(jobs).where(and(scope,eq(jobs.status,'pending'),lte(jobs.runAt,now),sql`${jobs.attempts}<${jobs.maxAttempts}`)).orderBy(asc(jobs.runAt)).limit(1).for('update',{skipLocked:true});
     if(!next)return [];
     return tx.update(jobs).set({status:'running',attempts:next.attempts+1,lockedAt:now,updatedAt:now}).where(and(scope,eq(jobs.id,next.id))).returning();

@@ -112,7 +112,7 @@ test('a completed digest is claimed only while the workspace is still authorized
 });
 
 test('the worker reclaims expired running leases before selecting due digests',async()=>{
-  const fixture={feature:true,allowed:true,calls:[] as {kind:string;value?:Record<string,unknown>;predicate?:SQL}[],due:[[{id:'job-a',payload:{workspaceId:'00000000-0000-4000-a000-000000000001',digestId:'00000000-0000-4000-a000-000000000002'}}],[]],deliveries:[] as number[]};
+  const fixture={feature:true,allowed:true,calls:[] as {kind:string;value?:Record<string,unknown>;predicate?:SQL}[],due:[[{id:'job-a',payload:{workspaceId:'00000000-0000-4000-a000-000000000001',digestId:'00000000-0000-4000-a000-000000000002'},attempts:5,maxAttempts:5},{id:'job-b',payload:{workspaceId:'00000000-0000-4000-b000-000000000001',digestId:'00000000-0000-4000-b000-000000000002'},attempts:1,maxAttempts:5}],[{id:'job-a',payload:{workspaceId:'00000000-0000-4000-a000-000000000001',digestId:'00000000-0000-4000-a000-000000000002'},attempts:5,maxAttempts:5}]],deliveries:[] as number[]};
   const job=await load('src/server/pulse/job.ts',fixture,{
     '@/server/db/client':`export const getDb=()=>{const update=()=>({set:value=>({where:predicate=>{fixture.calls.push({kind:'update',value,predicate});const result={returning:async()=>[]};result.then=resolve=>Promise.resolve([]).then(resolve);return result;}})});const select=()=>({from:()=>{const rows=fixture.due.shift()??[];const result={orderBy:()=>result,limit:()=>result,for:async()=>rows,then:resolve=>Promise.resolve(rows).then(resolve)};const where=predicate=>{fixture.calls.push({kind:'select',predicate});return result};return {where};}});const tx={update,select};return {update,select,transaction:async fn=>fn(tx)};};`,
     '@/lib/features':`export const features={get pulse(){return fixture.feature}};`,
@@ -129,11 +129,15 @@ test('the worker reclaims expired running leases before selecting due digests',a
   });
   const process=job.processPendingPulseDigests as unknown as (limit?:number)=>Promise<{processed:number}>;
   assert.deepEqual(await process(1),{processed:1});
-  assert.deepEqual(fixture.calls.slice(0,3).map(call=>call.kind),['update','update','select'],'lease recovery runs inside the claim before selecting work');
-  assert.equal(fixture.calls[0].value?.status,'failed');
-  assert.equal(fixture.calls[0].value?.lastError,'Pulse lease expired');
-  assert.equal(fixture.calls[1].value?.status,'pending');
-  assert.equal(fixture.calls[1].value?.lockedAt,null);
+  assert.deepEqual(fixture.calls.slice(0,4).map(call=>call.kind),['select','update','update','update'],'lease recovery runs inside the claim, before selecting work');
+  assert.equal(fixture.calls[1].value?.status,'failed');
+  assert.equal(fixture.calls[1].value?.lastError,'Pulse lease expired');
+  assert.equal(fixture.calls[2].value?.status,'failed','an exhausted lease also fails its digest so the UI stops saying Preparing');
+  const digest=dialect.sqlToQuery(fixture.calls[2].predicate!);
+  assert.ok(digest.params.includes('00000000-0000-4000-a000-000000000002'));
+  assert.ok(digest.params.includes('00000000-0000-4000-a000-000000000001'));
+  assert.equal(fixture.calls[3].value?.status,'pending');
+  assert.equal(fixture.calls[3].value?.lockedAt,null);
   const expired=dialect.sqlToQuery(fixture.calls[0].predicate!);
   assert.ok(expired.params.includes('pulse_digest'));
   assert.ok(expired.params.includes('running'));

@@ -77,7 +77,7 @@ export async function createLensReportAction(workspaceId: string, input: unknown
           workspaceId: wid,
           boardId,
           authorUserId: who.user?.id ?? null,
-          guestName: null,
+          guestName: value.name || null,
           guestEmail: value.email,
           category: 'bug',
           title: value.title,

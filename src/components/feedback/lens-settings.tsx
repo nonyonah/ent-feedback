@@ -4,7 +4,9 @@ import * as React from "react";
 import { loadLensSettingsAction, saveLensSettingsAction } from "@/server/actions/lens";
 import { useProject } from "@/components/feedback/project-provider";
 import { SettingsLoading, SettingsSaveFeedback } from "@/components/feedback/settings-layout";
-import { SettingsPage, SettingGroup, SettingRow } from "@/components/feedback/settings-layout";
+import { SettingGroup, SettingRow } from "@/components/feedback/settings-layout";
+import { LoadFailure } from "@/components/ui/load-failure";
+import { features } from "@/lib/features";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -26,24 +28,36 @@ const DEFAULTS: LensForm = { enabled: false, screenshotEnabled: true, consoleEna
 
 export function LensSettings() {
   const { project } = useProject();
+  if (!features.lens) return null;
+  if (project.role === "member") return null;
+  return <section id="lens" aria-label="Lens settings" className="flex min-w-0 flex-col gap-8"><LensSettingsForm key={project.id} /></section>;
+}
+
+function LensSettingsForm() {
+  const { project } = useProject();
   const [form, setForm] = React.useState<LensForm | null>(null);
   const [masks, setMasks] = React.useState("");
   const [state, setState] = React.useState<"idle" | "saving" | "saved" | "error">("idle");
   const [error, setError] = React.useState("");
+  const [loadError, setLoadError] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
     let cancelled = false;
     void loadLensSettingsAction(project.id).then(result => {
       if (cancelled) return;
-      const value = result.ok ? (result.data as LensForm) : DEFAULTS;
+      if (!result.ok) { setLoadError(true); return; }
+      const value = result.data as LensForm;
+      setLoadError(false);
       setForm({ ...DEFAULTS, ...value });
       setMasks(value.maskSelectors.join("\n"));
-    });
+    }).catch(() => { if (!cancelled) setLoadError(true); });
     return () => {
       cancelled = true;
     };
-  }, [project.id]);
+  }, [project.id, attempt]);
 
+  if (loadError) return <LoadFailure resource="Lens settings" onRetry={() => setAttempt(value => value + 1)} />;
   if (!form) return <SettingsLoading />;
   const set = <K extends keyof LensForm>(key: K, value: LensForm[K]) => setForm(current => (current ? { ...current, [key]: value } : current));
   const save = async () => {
@@ -64,8 +78,8 @@ export function LensSettings() {
   };
 
   return (
-    <SettingsPage title="Lens">
-      <SettingGroup title="Visual bug reports">
+    <fieldset disabled={state === "saving"} className="contents">
+      <SettingGroup title="Lens · Visual bug reports">
         <SettingRow title="Enable Lens" description="Let visitors capture the page when they report a bug. Off by default.">
           <Switch checked={form.enabled} onCheckedChange={value => set("enabled", value)} aria-label="Enable Lens" />
         </SettingRow>
@@ -79,6 +93,7 @@ export function LensSettings() {
           <Switch checked={form.networkEnabled} onCheckedChange={value => set("networkEnabled", value)} disabled={!form.enabled} aria-label="Collect failed requests" />
         </SettingRow>
       </SettingGroup>
+      <p className="px-4 text-[13px] leading-5 text-muted-foreground">Your widget embed must include <code>{'data-lens="on"'}</code> to capture the host page. Turn Lens on here, then add that attribute to your installed widget script.</p>
       <SettingGroup title="Private replay">
         <SettingRow title="Enable replay" description="Let visitors include the last 30 seconds with text hidden. Replay stays private to your workspace.">
           <Switch checked={form.replayEnabled} onCheckedChange={value => set("replayEnabled", value)} disabled={!form.enabled} aria-label="Enable replay" />
@@ -90,7 +105,7 @@ export function LensSettings() {
           <Input aria-label="Replay retention in days" type="number" min={1} max={365} value={form.replayRetentionDays} disabled={!form.enabled || !form.replayEnabled} onChange={event => set("replayRetentionDays", Math.min(365, Math.max(1, Number(event.target.value) || 30)))} className="w-24" />
         </SettingRow>
       </SettingGroup>
-      <SettingGroup title="Privacy">
+      <SettingGroup title="Lens privacy">
         <SettingRow title="Masked selectors" description="One CSS selector per line. These elements are hidden in the screenshot and cannot be picked.">
           <textarea
             aria-label="Masked selectors"
@@ -118,6 +133,6 @@ export function LensSettings() {
         <Button onClick={save} disabled={state === "saving"}>Save Lens settings</Button>
         <SettingsSaveFeedback error={state === "error" ? error : undefined} />{state === "saved" ? <span className="text-xs text-muted-foreground">Saved</span> : null}
       </div>
-    </SettingsPage>
+    </fieldset>
   );
 }

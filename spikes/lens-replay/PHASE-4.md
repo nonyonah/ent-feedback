@@ -1,5 +1,11 @@
 # Lens Phase 4: authenticated proxy, dashboard player and deletion
 
+## Settings and reporter-name follow-up
+
+At the user's request, new Lens posts now copy the submitted reporter name into the feedback author field. Existing Lens expiry and deletion handling still clears that copy alongside the report metadata. All Lens controls now live under **Settings → Widget**: capture, screenshots, console errors, failed requests, replay, replay preselection, masks and both retention periods. The separate Lens navigation entry is removed; its old URL redirects to Widget settings. Admin permissions, the deployment feature flag and host embed opt-in are unchanged. The settings explain the required `data-lens="on"` attribute.
+
+The Widget settings browser fixture exercises enable, save, reload, narrow layouts and member/feature gating using real components with mocked server actions. The node regression runner passes 234 tests, including reporter-name submission and the existing deletion/expiry privacy checks.
+
 Implemented on `feat/lens-replay-foundation`, after commit 31942b7. Phase 3 and Phase 4 changes remain uncommitted, unpushed and undeployed. No new migration SQL was generated or applied; the approved `0054_lens_replay_foundation.sql` schema is reused unchanged.
 
 ## Result and decision

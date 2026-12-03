@@ -16,7 +16,7 @@ test('upload route enforces origin, type, flags, actor scope, caps and stores on
   const compiled={exports:{}};new Function('require','module','exports','fixture',output.outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports,fixture);
   const route=compiled.exports as {POST:(request:Request)=>Promise<Response>;GET?:unknown};
   const canary='PRIVATE_UPLOAD_CANARY';
-  const events=[{type:4,timestamp:1000,data:{width:800,height:600,href:'https://example.test/?token='+canary}},{type:2,timestamp:1001,data:{initialOffset:{top:0,left:0},node:{type:0,id:1,childNodes:[{type:2,id:2,tagName:'div',attributes:{'data-secret':canary},childNodes:[{type:3,id:3,textContent:canary}]}]}}},{type:5,timestamp:1002,data:{tag:'ent:report',payload:{}}}];
+  const events=[{type:4,timestamp:1000,data:{width:800,height:600,href:'https://example.test/?token='+canary}},{type:2,timestamp:1001,data:{initialOffset:{top:0,left:0},node:{type:0,id:1,childNodes:[{type:2,id:2,tagName:'div',attributes:{'data-secret':canary},childNodes:[{type:3,id:3,textContent:'Checkout fails on the pay button'},{type:3,id:9,textContent:'password='+canary}]}]}}},{type:5,timestamp:1002,data:{tag:'ent:report',payload:{}}}];
   function request({origin='https://ent.test',workspaceId=wid,type='application/gzip',bytes=gzipSync(JSON.stringify(events))}={}){
     const form=new FormData();form.set('workspaceId',workspaceId);form.set('boardId',bid);form.set('guestToken','actor-token');form.set('recorderVersion',recorderVersion);form.set('maskingProfile',maskingProfile);form.set('file',new Blob([new Uint8Array(bytes)],{type}),'replay.json.gz');
     return new Request('https://ent.test/api/lens/replay',{method:'POST',headers:{origin},body:form});
@@ -25,7 +25,7 @@ test('upload route enforces origin, type, flags, actor scope, caps and stores on
   assert.match(result.data.id,/^[0-9a-f-]{36}$/);assert.equal(fixture.rows.length,1);
   const row=fixture.rows[0];assert.equal(row.workspaceId,wid);assert.equal(row.status,'pending');assert.equal(row.guestActorId,'guest-a');assert.equal(row.recorderVersion,recorderVersion);assert.equal(row.maskingProfile,maskingProfile);
   assert.match(row.objectKey as string,new RegExp('^lens/'+wid+'/[0-9a-f-]+\\.json\\.gz$'));
-  assert.equal(gunzipSync(fixture.objects.get(row.objectKey as string)!).toString().includes(canary),false);
+  const storedText=gunzipSync(fixture.objects.get(row.objectKey as string)!).toString();assert.equal(storedText.includes(canary),false);assert.equal(storedText.includes('Checkout fails on the pay button'),true);assert.equal(storedText.includes('password=********'),true,'a credential value is the only thing masked');
   assert.ok(fixture.rates.some(rate=>rate[0]==='lens-replay:'+wid+':guest-a'&&rate[1]===6&&rate[2]===60));
   assert.equal(route.GET,undefined,'no replay read endpoint exists before Phase 4');
   for(const invalid of [request({origin:'https://evil.test'}),request({origin:'not-a-url'}),request({workspaceId:'00000000-0000-4000-8000-000000000009'}),request({type:'application/json'}),request({bytes:Buffer.alloc(replayCompressedLimit+1)}),request({bytes:Buffer.from('not gzip')})])assert.notEqual((await route.POST(invalid)).status,200);

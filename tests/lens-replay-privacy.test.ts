@@ -6,20 +6,22 @@ import {ReplayBuffer} from '../src/lens/replay-buffer';
 import {compressReplay,requestHostReplay} from '../src/lens/replay-client';
 import {sanitizeReplayUpload} from '../src/server/lens/replay-upload';
 
-const secret='PRIVATE_CANARY_email@example.test';
+const secret='PRIVATE_CANARY_email@example.test',words='Checkout fails on the pay button';
 function recording(){return [
   {type:4,timestamp:1000,data:{href:'https://example.test/path?token='+secret+'#'+secret,width:800,height:600,title:secret}},
-  {type:2,timestamp:1001,data:{initialOffset:{top:0,left:0},node:{type:0,id:1,childNodes:[{type:2,id:2,tagName:'html',attributes:{'data-secret':secret},childNodes:[{type:2,id:3,tagName:'body',attributes:{style:'background-image:url('+secret+');width:800px'},childNodes:[{type:2,id:4,tagName:'input',attributes:{value:secret,placeholder:secret,title:secret,id:secret,class:secret},childNodes:[]},{type:3,id:5,textContent:secret},{type:2,id:6,tagName:'a',attributes:{href:'/?token='+secret,'data-token':secret,onclick:secret},childNodes:[{type:3,id:7,textContent:secret}]},{type:2,id:8,tagName:'style',attributes:{},childNodes:[{type:3,id:9,textContent:secret}]}]}]}]}}},
-  {type:3,timestamp:1002,data:{source:0,texts:[{id:5,value:secret}],attributes:[{id:4,attributes:{value:secret,'data-secret':secret,style:'color:red;background-image:url('+secret+')'}}],removes:[],adds:[{parentId:3,nextId:null,node:{type:2,id:10,tagName:'div',attributes:{'data-new':secret},childNodes:[{type:3,id:11,textContent:secret}]}}]}},
-  {type:3,timestamp:1003,data:{source:5,id:4,text:secret,isChecked:false}},
+  {type:2,timestamp:1001,data:{initialOffset:{top:0,left:0},node:{type:0,id:1,childNodes:[{type:2,id:2,tagName:'html',attributes:{'data-secret':secret},childNodes:[{type:2,id:3,tagName:'body',attributes:{style:'background-image:url('+secret+');width:800px'},childNodes:[{type:2,id:4,tagName:'input',attributes:{value:secret,placeholder:secret,title:secret,id:secret,class:secret},childNodes:[]},{type:3,id:5,textContent:words},{type:2,id:6,tagName:'a',attributes:{href:'/?token='+secret,'data-token':secret,onclick:secret},childNodes:[{type:3,id:7,textContent:words}]},{type:2,id:8,tagName:'style',attributes:{},childNodes:[{type:3,id:9,textContent:secret}]}]}]}]}}},
+  {type:3,timestamp:1002,data:{source:0,texts:[{id:5,value:words}],attributes:[{id:4,attributes:{value:secret,'data-secret':secret,style:'color:red;background-image:url('+secret+')'}}],removes:[],adds:[{parentId:3,nextId:null,node:{type:2,id:10,tagName:'div',attributes:{'data-new':secret},childNodes:[{type:3,id:11,textContent:words}]}}]}},
+  {type:3,timestamp:1003,data:{source:5,id:4,text:'password='+secret,isChecked:false}},
   {type:3,timestamp:1004,data:{source:8,rules:[secret]}},
   {type:5,timestamp:1005,data:{tag:secret,payload:secret}},
   {type:5,timestamp:1006,data:{tag:'ent:report',payload:{secret}}},
 ];}
 
-test('snapshot metadata, text, URLs, inputs, scripts, data attributes and mutations are scrubbed',()=>{
+test('snapshot metadata, URLs, inputs, scripts, data attributes and mutations are scrubbed while page text stays readable',()=>{
   const safe=scrubReplay(recording()),text=JSON.stringify(safe);
   assert.equal(text.includes(secret),false);
+  assert.equal(text.includes(words),true,'page text stays readable');
+  assert.equal(text.includes('password=********'),true,'a credential value becomes asterisks');
   assert.equal(text.includes('url('),false);
   assert.equal(text.includes('onclick'),false);
   assert.equal(text.includes('data-secret'),false);
@@ -31,7 +33,7 @@ test('snapshot metadata, text, URLs, inputs, scripts, data attributes and mutati
 test('the stored gzip bytes never contain the privacy canaries after decompression',()=>{
   const result=sanitizeReplayUpload(gzipSync(JSON.stringify(recording())),recorderVersion,maskingProfile);
   const stored=gunzipSync(result.bytes).toString();assert.equal(stored.includes(secret),false);
-  assert.equal(result.recorderVersion,'2.2.2');assert.equal(result.maskingProfile,'lens-masked-v1');assert.equal(result.durationMs,5);
+  assert.equal(result.recorderVersion,'2.2.2');assert.equal(result.maskingProfile,'lens-redacted-v2');assert.equal(result.durationMs,5);
 });
 
 test('style allowlist keeps geometry but rejects URL, custom property and string channels',()=>{

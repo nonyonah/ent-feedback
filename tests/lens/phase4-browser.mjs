@@ -68,6 +68,13 @@ test('Lens dashboard private replay controls and context', { timeout: 90000 }, a
     const replayBounds = await page.locator('.lens-replay').boundingBox();
     assert.ok(cursorBounds.x >= replayBounds.x && cursorBounds.x + cursorBounds.width <= replayBounds.x + replayBounds.width + 1);
     assert.ok(cursorBounds.y >= replayBounds.y && cursorBounds.y + cursorBounds.height <= replayBounds.y + replayBounds.height + 1);
+    await page.getByRole('button', { name: 'Full screen', exact: true }).click();
+    await page.waitForFunction(() => document.fullscreenElement?.classList.contains('lens-replay-panel'), null, { timeout: 10000 });
+    assert.equal(await page.getByRole('button', { name: 'Exit full screen', exact: true }).isVisible(), true);
+    assert.ok(await page.locator('.lens-replay').evaluate(el => el.getBoundingClientRect().width) > 0);
+    await page.getByRole('button', { name: 'Exit full screen', exact: true }).click();
+    await page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 10000 });
+    assert.equal(await page.getByRole('button', { name: 'Full screen', exact: true }).isVisible(), true);
     await page.getByRole('switch', { name: 'Cursor trail' }).click();
     assert.equal(await page.locator('.replayer-mouse-tail').count(), 0);
     await page.getByRole('button', { name: 'Copy for agent' }).click();

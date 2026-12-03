@@ -30,7 +30,7 @@ test('real recorder masks a rolling window and uploads only after checked submis
       if(url.pathname==='/player.js'){res.setHeader('Content-Type','text/javascript');res.end(await readFile('spikes/lens-replay/dist/replay.js'));return;}
       if(url.pathname==='/player'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><div id="player"></div><script src="/player.js"></script>');return;}
       if(url.pathname==='/embed'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><style>html,body{margin:0;background:white;font-family:system-ui}#app{height:100vh;display:flex;flex-direction:column}</style><div id="app"></div><script src="/app.js"></script>');return;}
-      if(url.pathname==='/'){res.setHeader('Content-Type','text/html');const heavy=url.searchParams.has('heavy')?Array.from({length:1000},(_,i)=>`<article><h2>Request ${i}</h2><p>Dashboard item ${i}</p><button>Open</button></article>`).join(''):'';res.end('<!doctype html><meta charset="utf-8"><style>body{font:16px system-ui;padding:32px}button{padding:12px}</style><h1>Replay fixture</h1><p>EMAIL_CANARY@example.test</p><input type="password" value="PASSWORD_CANARY"><a href="/account?token=URL_CANARY#FRAGMENT_CANARY" data-secret="DATA_CANARY">Account</a><div class="private">MASK_CANARY</div><button id="pay">Pay now</button>'+heavy+'<script src="/widget.js" data-project="replay" data-lens="on" data-release="phase3-test"></script>');return;}
+      if(url.pathname==='/'){res.setHeader('Content-Type','text/html');const heavy=url.searchParams.has('heavy')?Array.from({length:1000},(_,i)=>`<article><h2>Request ${i}</h2><p>Dashboard item ${i}</p><button>Open</button></article>`).join(''):'';res.end('<!doctype html><meta charset="utf-8"><style>body{font:16px system-ui;padding:32px}button{padding:12px}</style><h1>Replay fixture</h1><p>Replay fixture copy</p><p>api_key=CREDENTIAL_CANARY</p><input type="password" value="PASSWORD_CANARY"><a href="/account?token=URL_CANARY#FRAGMENT_CANARY" data-secret="DATA_CANARY">Account</a><div class="private">MASK_CANARY</div><button id="pay">Pay now</button>'+heavy+'<script src="/widget.js" data-project="replay" data-lens="on" data-release="phase3-test"></script>');return;}
       res.writeHead(404);res.end();
     }catch(error){res.writeHead(500);res.end(error.name);}
   });
@@ -41,7 +41,7 @@ test('real recorder masks a rolling window and uploads only after checked submis
     await page.goto('http://localhost:18769/?token=PAGE_CANARY#HASH_CANARY');
     await page.waitForFunction(()=>!!window.__entLensReplay?.snapshot(),null,{timeout:30000});
     await page.waitForTimeout(35000);
-    await page.evaluate(()=>{document.querySelector('p').textContent='MUTATION_EMAIL_CANARY@example.test';document.querySelector('a').setAttribute('data-secret','MUTATION_DATA_CANARY');});
+    await page.evaluate(()=>{document.querySelector('p').textContent='MUTATION_TEXT_VISIBLE';document.querySelector('a').setAttribute('data-secret','MUTATION_DATA_CANARY');});
     await page.mouse.move(200,150);await page.locator('#ent-feedback-widget button').last().click();
     const frame=page.frameLocator('#ent-feedback-widget iframe');
     await frame.getByRole('button',{name:'Capture the page',exact:true}).click();await page.locator('#pay').click();
@@ -52,9 +52,10 @@ test('real recorder masks a rolling window and uploads only after checked submis
     const directory=process.env.HOME+'/.capy/work/lens-phase3';await mkdir(directory,{recursive:true});
     await page.locator('#ent-feedback-widget iframe').screenshot({path:directory+'/form.png'});
     await frame.getByRole('button',{name:'Send report',exact:true}).click();await frame.getByRole('heading',{name:'Bug report sent'}).waitFor({timeout:30000});
-    assert.equal(uploads.length,1);assert.equal(uploads[0].version,'2.2.2');assert.equal(uploads[0].profile,'lens-masked-v1');
+    assert.equal(uploads.length,1);assert.equal(uploads[0].version,'2.2.2');assert.equal(uploads[0].profile,'lens-redacted-v2');
     const text=gunzipSync(uploads[0].bytes).toString(),events=JSON.parse(text);
-    for(const secret of ['EMAIL_CANARY','PASSWORD_CANARY','URL_CANARY','FRAGMENT_CANARY','DATA_CANARY','MASK_CANARY','PAGE_CANARY','HASH_CANARY','MUTATION_EMAIL_CANARY','MUTATION_DATA_CANARY'])assert.equal(text.includes(secret),false,secret);
+    for(const secret of ['CREDENTIAL_CANARY','PASSWORD_CANARY','URL_CANARY','FRAGMENT_CANARY','DATA_CANARY','MASK_CANARY','PAGE_CANARY','HASH_CANARY','MUTATION_DATA_CANARY'])assert.equal(text.includes(secret),false,secret);
+    for(const readable of ['Replay fixture copy','MUTATION_TEXT_VISIBLE','Account'])assert.equal(text.includes(readable),true,readable);
     const first=events.find(event=>event.type===2),duration=events.at(-1).timestamp-first.timestamp;
     assert.ok(duration>=30000&&duration<=40000);assert.ok(uploads[0].bytes.length<500000);assert.equal(events.at(-1).data.tag,'ent:report');
     const submitted=await page.frames().find(f=>f.url().includes('/embed')).evaluate(()=>window.submissions[0]);assert.equal(submitted.replayId,'00000000-0000-4000-8000-000000000003');

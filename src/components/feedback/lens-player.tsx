@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from "@/components/ui/select";
 
 export default function LensPlayer({ workspaceId, replayId, cursor }: { workspaceId: string; replayId: string; cursor: { label: string; email: string | null; color: string } }) {
+  const panel = React.useRef<HTMLElement>(null);
   const root = React.useRef<HTMLDivElement>(null);
   const viewport = React.useRef<HTMLDivElement>(null);
   const pointer = React.useRef<HTMLDivElement>(null);
@@ -23,6 +24,9 @@ export default function LensPlayer({ workspaceId, replayId, cursor }: { workspac
   const [marker, setMarker] = React.useState<number | null>(null);
   const [trail, setTrail] = React.useState(false);
   const [speed, setSpeed] = React.useState(1);
+  const [full, setFull] = React.useState(false);
+  React.useEffect(() => { const sync = () => setFull(document.fullscreenElement === panel.current); document.addEventListener("fullscreenchange", sync); return () => document.removeEventListener("fullscreenchange", sync); }, []);
+  const toggleFull = React.useCallback(() => { if (document.fullscreenElement) void document.exitFullscreen(); else void panel.current?.requestFullscreen().catch(() => setFull(false)); }, []);
   React.useEffect(() => {
     if (!loaded || !root.current) return;
     const controller = new AbortController();
@@ -129,11 +133,11 @@ export default function LensPlayer({ workspaceId, replayId, cursor }: { workspac
   }, [playing, duration]);
   React.useEffect(() => { updateCursor.current(); }, [time]);
   React.useEffect(() => { player.current?.setConfig({ speed, mouseTail: trail && !matchMedia("(prefers-reduced-motion: reduce)").matches ? { duration: 400, strokeStyle: cursor.color } : false }); }, [speed, trail, cursor.color]);
-  return <section aria-label="Private replay" className="mt-3 space-y-2">
+  return <section ref={panel} aria-label="Private replay" className="lens-replay-panel mt-3 space-y-2">
     {!loaded ? <Button size="sm" variant="outline" onClick={() => { setLoaded(true); setStatus("Loading private replay…"); }}>Load private replay</Button> : null}
     {status && loaded ? <p role="status" className="text-xs text-muted-foreground">{status}</p> : null}
-    <div ref={viewport} className="relative overflow-hidden rounded-lg bg-control-quiet" hidden={!loaded}>
-      <style>{`.lens-replay .replayer-wrapper{position:relative}.lens-replay iframe{border:0;pointer-events:none}.lens-replay .replayer-mouse{position:absolute;visibility:hidden;transition:none!important}.lens-replay .replayer-mouse-tail{position:absolute;inset:0;pointer-events:none}.lens-replay-cursor{transition:transform 100ms linear}.lens-replay-cursor[data-playing="false"]{transition:none}@media(prefers-reduced-motion:reduce){.lens-replay-cursor{transition:none}}`}</style>
+    <div ref={viewport} className="lens-replay-viewport relative overflow-hidden rounded-lg bg-control-quiet" hidden={!loaded}>
+      <style>{`.lens-replay .replayer-wrapper{position:relative}.lens-replay iframe{border:0;pointer-events:none}.lens-replay .replayer-mouse{position:absolute;visibility:hidden;transition:none!important}.lens-replay .replayer-mouse-tail{position:absolute;inset:0;pointer-events:none}.lens-replay-cursor{transition:transform 100ms linear}.lens-replay-cursor[data-playing="false"]{transition:none}.lens-replay-panel:fullscreen{display:flex;flex-direction:column;justify-content:center;gap:8px;padding:24px;background:var(--background)}.lens-replay-panel:fullscreen .lens-replay-viewport{align-self:center;max-width:100%}@media(prefers-reduced-motion:reduce){.lens-replay-cursor{transition:none}}`}</style>
       <div ref={root} className="lens-replay relative origin-top-left" />
       <div ref={pointer} data-playing={playing} className="lens-replay-cursor pointer-events-none invisible absolute left-0 top-0 z-10" style={{ color: cursor.color }}>
         <svg aria-hidden="true" width="22" height="28" viewBox="0 0 24 28" style={{ display: "block", overflow: "visible" }}><path d="M2 2L21 15L12 17L8 26L2 2Z" fill="currentColor" stroke="white" strokeWidth="1.5" strokeLinejoin="round" /></svg>
@@ -145,6 +149,7 @@ export default function LensPlayer({ workspaceId, replayId, cursor }: { workspac
         <Button size="sm" variant="outline" onClick={() => { if (playing) player.current?.pause(); else player.current?.play(time >= duration ? 0 : time); setPlaying(!playing); }}>{playing ? "Pause" : "Play"}</Button>
         <Select value={speed} onValueChange={value => { if (value) setSpeed(value); }} items={[0.5, 1, 1.5, 2].map(value => ({ value, label: `${value}×` }))}><SelectTrigger aria-label="Replay speed" size="sm" className="w-20 min-w-0"><SelectValue /></SelectTrigger><SelectPopup>{[0.5, 1, 1.5, 2].map(value => <SelectItem key={value} value={value}>{value}×</SelectItem>)}</SelectPopup></Select>
         <label className="flex items-center gap-1.5"><Switch aria-label="Cursor trail" checked={trail} onCheckedChange={value => setTrail(value && !matchMedia("(prefers-reduced-motion: reduce)").matches)} />Cursor trail</label>
+        <Button size="xs" variant="ghost" aria-pressed={full} onClick={toggleFull}>{full ? "Exit full screen" : "Full screen"}</Button>
         <span className="tabular-nums text-muted-foreground">{(time / 1000).toFixed(1)} / {(duration / 1000).toFixed(1)}s</span>
       </div>
       <Slider getAriaLabel={() => "Replay position"} min={0} max={duration} step={100} value={time} onValueChange={value => { const position = Array.isArray(value) ? value[0] : value; player.current?.pause(position); setPlaying(false); setTime(position); updateCursor.current(); }} />

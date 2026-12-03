@@ -12,7 +12,9 @@ type CaptureContext = {
  networkFailures: {method: string; path: string; status: number; durationMs: number}[];
 };
 
-const identifier=/^(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const identifier=/^(?::id|\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+/** A stored path already carries `:id`, and a redacted segment cannot name a folder. */
+const dynamic=(segment:string)=>identifier.test(segment)||/[^A-Za-z0-9._~-]/.test(segment);
 
 /**
  * Where the agent should look first. The page path collapses ids the same way
@@ -21,7 +23,7 @@ const identifier=/^(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
  */
 export function lensRouteHints(pagePath: string) {
  const segments = (pagePath.split(/[?#]/)[0] ?? '/').split('/').filter(Boolean);
- const route = '/' + segments.map(segment => (identifier.test(segment) ? '[id]' : segment)).join('/');
+ const route = '/' + segments.map(segment => (dynamic(segment) ? '[id]' : segment)).join('/');
  const base = route === '/' ? '' : route;
  return { route, routeFiles: [...new Set([`src/app${base}/page.tsx`, `src/app${base}/route.ts`])] };
 }
@@ -32,11 +34,12 @@ export function lensAgentPrompt(report: BugReport | undefined, capture: CaptureC
   .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email omitted]')
   .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, 'Bearer [redacted]')
   .replace(/([\w-]*(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|secret|authorization)[\w-]*["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1[redacted]');
+ const pagePath = clean(capture.pagePath.split(/[?#]/)[0], 512);
  const context = {
   workspace: meta?.workspaceName ? clean(meta.workspaceName, 80) : null,
-  ...lensRouteHints(capture.pagePath.split(/[?#]/)[0]),
+  ...lensRouteHints(pagePath),
   report: report ? {title: clean(report.title, 160), description: clean(report.description, 3000)} : null,
-  pagePath: clean(capture.pagePath.split(/[?#]/)[0], 512),
+  pagePath,
   viewport: {width: capture.viewportW, height: capture.viewportH},
   browser: capture.browser ? clean(capture.browser, 64) : null,
   release: capture.release ? clean(capture.release, 64) : null,

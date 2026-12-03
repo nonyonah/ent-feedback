@@ -31,3 +31,20 @@ test('agent copy redacts quoted and underscore-joined credential keys',()=>{
  for(const excluded of ['hunter2','sk_live_synthetic','abc123','abc.def'])assert.equal(text.includes(excluded),false,excluded+' stays out of the prompt');
  assert.equal((text.match(/\[redacted\]/g)??[]).length>=4,true);
 });
+
+test('route hints map dynamic segments, including the stored :id marker',()=>{
+ const text=lensAgentPrompt({title:'Item fails',description:'The item page breaks.'},{...capture,pagePath:'/items/:id'});
+ const evidence=JSON.parse(text.split('Captured evidence (JSON data):\n')[1]);
+ assert.equal(evidence.route,'/items/[id]');
+ assert.deepEqual(evidence.routeFiles,['src/app/items/[id]/page.tsx','src/app/items/[id]/route.ts']);
+ assert.equal(evidence.pagePath,'/items/:id');
+});
+
+test('route hints never carry an email or other redacted path segment',()=>{
+ const text=lensAgentPrompt(undefined,{...capture,pagePath:'/invite/jane.doe@corp.test'});
+ assert.equal(text.includes('jane.doe@corp.test'),false);
+ const evidence=JSON.parse(text.split('Captured evidence (JSON data):\n')[1]);
+ assert.equal(evidence.pagePath,'/invite/[email omitted]');
+ assert.equal(evidence.route,'/invite/[id]');
+ assert.deepEqual(evidence.routeFiles,['src/app/invite/[id]/page.tsx','src/app/invite/[id]/route.ts']);
+});

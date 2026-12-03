@@ -17,9 +17,12 @@ type LensForm = {
   networkEnabled: boolean;
   maskSelectors: string[];
   retentionDays: number;
+  replayEnabled: boolean;
+  replayDefaultChecked: boolean;
+  replayRetentionDays: number;
 };
 
-const DEFAULTS: LensForm = { enabled: false, screenshotEnabled: true, consoleEnabled: true, networkEnabled: true, maskSelectors: [], retentionDays: 90 };
+const DEFAULTS: LensForm = { enabled: false, screenshotEnabled: true, consoleEnabled: true, networkEnabled: true, maskSelectors: [], retentionDays: 90, replayEnabled: false, replayDefaultChecked: false, replayRetentionDays: 30 };
 
 export function LensSettings() {
   const { project } = useProject();
@@ -33,7 +36,7 @@ export function LensSettings() {
     void loadLensSettingsAction(project.id).then(result => {
       if (cancelled) return;
       const value = result.ok ? (result.data as LensForm) : DEFAULTS;
-      setForm(value);
+      setForm({ ...DEFAULTS, ...value });
       setMasks(value.maskSelectors.join("\n"));
     });
     return () => {
@@ -74,6 +77,17 @@ export function LensSettings() {
         </SettingRow>
         <SettingRow title="Failed requests" description="Keep the last 20 failed requests, without their query strings.">
           <Switch checked={form.networkEnabled} onCheckedChange={value => set("networkEnabled", value)} disabled={!form.enabled} aria-label="Collect failed requests" />
+        </SettingRow>
+      </SettingGroup>
+      <SettingGroup title="Private replay">
+        <SettingRow title="Enable replay" description="Let visitors include the last 30 seconds with text hidden. Replay stays private to your workspace.">
+          <Switch checked={form.replayEnabled} onCheckedChange={value => set("replayEnabled", value)} disabled={!form.enabled} aria-label="Enable replay" />
+        </SettingRow>
+        <SettingRow title="Include by default" description="Preselect the replay checkbox. Visitors can still turn it off before submitting.">
+          <Switch checked={form.replayDefaultChecked} onCheckedChange={value => set("replayDefaultChecked", value)} disabled={!form.enabled || !form.replayEnabled} aria-label="Include replay by default" />
+        </SettingRow>
+        <SettingRow title="Replay retention" description="Days before a private replay is deleted. Capture retention may delete it sooner.">
+          <Input aria-label="Replay retention in days" type="number" min={1} max={365} value={form.replayRetentionDays} disabled={!form.enabled || !form.replayEnabled} onChange={event => set("replayRetentionDays", Math.min(365, Math.max(1, Number(event.target.value) || 30)))} className="w-24" />
         </SettingRow>
       </SettingGroup>
       <SettingGroup title="Privacy">

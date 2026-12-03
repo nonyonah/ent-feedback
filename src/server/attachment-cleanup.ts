@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, lt, or } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
-import { attachments, lensReplays, lensReports, rateLimits } from "@/server/db/schema";
+import { attachments, feedback, lensReplays, lensReports, rateLimits } from "@/server/db/schema";
 import { deleteImage } from "@/server/storage";
 import { getServerEnv } from "@/server/env";
 
@@ -9,8 +9,9 @@ export async function cleanExpiredAttachments(limit = 10) {
   const db = getDb();
   await db.delete(rateLimits).where(lt(rateLimits.expiresAt, new Date(Date.now() - 86_400_000)));
   const env = getServerEnv();
-  if (!env.R2_ACCOUNT_ID || !env.R2_ACCESS_KEY_ID || !env.R2_SECRET_ACCESS_KEY || !env.R2_BUCKET) return { configured: false, deleted: 0, failed: 0 };
-  const counts = { configured: true, deleted: 0, failed: 0 };
+  const lens = await cleanExpiredLensReports(1);
+  if (!env.R2_ACCOUNT_ID || !env.R2_ACCESS_KEY_ID || !env.R2_SECRET_ACCESS_KEY || !env.R2_BUCKET) return { configured: false, deleted: lens.deleted, failed: lens.failed };
+  const counts = { configured: true, deleted: lens.deleted, failed: lens.failed };
   // Claim one expired row at a time. Linking the same row waits on this lock and
   // then rejects the missing record, so an upload cannot be attached as it expires.
   // The storage delete runs outside the transaction: holding a pooled
@@ -38,9 +39,6 @@ export async function cleanExpiredAttachments(limit = 10) {
     }
     if (counts.failed) break;
   }
-  const lens = await cleanExpiredLensReports(1);
-  counts.deleted += lens.deleted;
-  counts.failed += lens.failed;
   const replays=await cleanExpiredLensReplays(2);
   counts.deleted+=replays.deleted;
   counts.failed+=replays.failed;
@@ -65,6 +63,8 @@ export async function cleanExpiredLensReports(limit = 1) {
     });
     if (!claimed) break;
     const replays=await db.select({id:lensReplays.id,key:lensReplays.objectKey}).from(lensReplays).where(and(eq(lensReplays.workspaceId,claimed.workspaceId),eq(lensReplays.lensReportId,claimed.id)));
+    await db.update(feedback).set({guestName:null,guestEmail:null}).where(and(eq(feedback.workspaceId,claimed.workspaceId),eq(feedback.id,claimed.feedbackId)));
+    await db.update(lensReports).set({reporterName:null,visitorLabel:null}).where(and(eq(lensReports.workspaceId,claimed.workspaceId),eq(lensReports.id,claimed.id)));
     let replayFailed=false;
     for(const replay of replays){
       try{

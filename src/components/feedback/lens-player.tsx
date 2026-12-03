@@ -1,0 +1,129 @@
+"use client";
+
+import * as React from "react";
+import type { Replayer } from "@rrweb/replay";
+import { scrubReplay, replayCompressedLimit, replayRawLimit } from "@/lens/replay-privacy";
+import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from "@/components/ui/select";
+
+export default function LensPlayer({ workspaceId, replayId, cursor }: { workspaceId: string; replayId: string; cursor: { label: string; email: string | null; color: string } }) {
+  const root = React.useRef<HTMLDivElement>(null);
+  const viewport = React.useRef<HTMLDivElement>(null);
+  const label = React.useRef<HTMLSpanElement>(null);
+  const updateCursor = React.useRef<() => void>(() => {});
+  const player = React.useRef<Replayer | null>(null);
+  const [status, setStatus] = React.useState("Load private replay");
+  const [loaded, setLoaded] = React.useState(false);
+  const [playing, setPlaying] = React.useState(false);
+  const [time, setTime] = React.useState(0);
+  const [duration, setDuration] = React.useState(0);
+  const [marker, setMarker] = React.useState<number | null>(null);
+  const [trail, setTrail] = React.useState(false);
+  const [speed, setSpeed] = React.useState(1);
+  React.useEffect(() => {
+    if (!loaded || !root.current) return;
+    const controller = new AbortController();
+    let instance: Replayer | null = null;
+    let observer: ResizeObserver | null = null;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const motionChanged = () => { if (reduced.matches) setTrail(false); };
+    reduced.addEventListener("change", motionChanged);
+    void (async () => {
+      try {
+        const response = await fetch(`/api/lens/replay/${encodeURIComponent(replayId)}?workspace=${encodeURIComponent(workspaceId)}`, { credentials: "same-origin", cache: "no-store", signal: controller.signal });
+        if (!response.ok || !response.body) throw Error();
+        const compressedReader = response.body.getReader();
+        const compressedChunks: Uint8Array[] = [];
+        let compressedSize = 0;
+        for (;;) {
+          const { done, value } = await compressedReader.read();
+          if (done) break;
+          compressedSize += value.byteLength;
+          if (compressedSize > replayCompressedLimit) { await compressedReader.cancel(); throw Error(); }
+          compressedChunks.push(value);
+        }
+        const compressed = new Uint8Array(compressedSize);
+        let compressedOffset = 0;
+        for (const chunk of compressedChunks) { compressed.set(chunk, compressedOffset); compressedOffset += chunk.length; }
+        const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > replayRawLimit || controller.signal.aborted) { await reader.cancel(); throw Error(); }
+          chunks.push(value);
+        }
+        const bytes = new Uint8Array(size);
+        let offset = 0;
+        for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+        const events = scrubReplay(JSON.parse(new TextDecoder().decode(bytes)));
+        const { Replayer } = await import("@rrweb/replay");
+        if (controller.signal.aborted || !root.current) return;
+        instance = new Replayer(events as ConstructorParameters<typeof Replayer>[0], { root: root.current, mouseTail: false, triggerFocus: false, showWarning: false, UNSAFE_replayCanvas: false });
+        if (instance.iframe.getAttribute("sandbox") !== "allow-same-origin") { instance.destroy(); instance = null; throw Error(); }
+        player.current = instance;
+        instance.pause(0);
+        const total = instance.getMetaData().totalTime;
+        setDuration(total);
+        const report = events.find(event => event.type === 5 && event.data?.tag === "ent:report");
+        setMarker(report ? report.timestamp - events[0].timestamp : null);
+        setStatus("");
+        instance.on("finish", () => setPlaying(false));
+        const resize = () => {
+          if (!instance || !viewport.current || !root.current) return;
+          const width = Number(instance.iframe.getAttribute("width")) || instance.iframe.offsetWidth;
+          const height = Number(instance.iframe.getAttribute("height")) || instance.iframe.offsetHeight;
+          const scale = Math.min(1, viewport.current.clientWidth / Math.max(1, width));
+          root.current.style.width = `${width}px`;
+          root.current.style.height = `${height}px`;
+          root.current.style.transform = `scale(${scale})`;
+          viewport.current.style.height = `${height * scale}px`;
+        };
+        observer = new ResizeObserver(resize);
+        observer.observe(viewport.current!);
+        observer.observe(instance.iframe);
+        updateCursor.current = () => {
+          if (!instance || !label.current) return;
+          const mouse = root.current?.querySelector<HTMLElement>(".replayer-mouse");
+          if (mouse) {
+            label.current.style.visibility = "visible";
+            label.current.style.left = `${Math.max(0, Math.min(mouse.offsetLeft + 12, instance.iframe.offsetWidth - label.current.offsetWidth))}px`;
+            label.current.style.top = `${Math.max(0, Math.min(mouse.offsetTop + 12, instance.iframe.offsetHeight - label.current.offsetHeight))}px`;
+          }
+        };
+        resize();
+        updateCursor.current();
+      } catch { if (!controller.signal.aborted) setStatus("Replay unavailable. It may have expired or you may no longer have access."); }
+    })();
+    return () => { controller.abort(); observer?.disconnect(); reduced.removeEventListener("change", motionChanged); updateCursor.current = () => {}; instance?.destroy(); player.current = null; };
+  }, [loaded, replayId, workspaceId]);
+  React.useEffect(() => {
+    if (!playing) { updateCursor.current(); return; }
+    const timer = setInterval(() => { if (player.current) { setTime(Math.min(duration, player.current.getCurrentTime())); updateCursor.current(); } }, 100);
+    return () => clearInterval(timer);
+  }, [playing, duration]);
+  React.useEffect(() => { updateCursor.current(); }, [time]);
+  React.useEffect(() => { player.current?.setConfig({ speed, mouseTail: trail && !matchMedia("(prefers-reduced-motion: reduce)").matches ? { duration: 400, strokeStyle: cursor.color } : false }); }, [speed, trail, cursor.color]);
+  return <section aria-label="Private replay" className="mt-3 space-y-2">
+    {!loaded ? <Button size="sm" variant="outline" onClick={() => { setLoaded(true); setStatus("Loading private replay…"); }}>Load private replay</Button> : null}
+    {status && loaded ? <p role="status" className="text-xs text-muted-foreground">{status}</p> : null}
+    <div ref={viewport} className="relative overflow-hidden rounded-lg bg-control-quiet" hidden={!loaded}>
+      <style>{`.lens-replay .replayer-wrapper{position:relative}.lens-replay iframe{border:0;pointer-events:none}.lens-replay .replayer-mouse{position:absolute;width:8px;height:8px;border-radius:50%;background:currentColor;transition:none!important}.lens-replay .replayer-mouse-tail{position:absolute;inset:0;pointer-events:none}`}</style>
+      <div ref={root} className="lens-replay relative origin-top-left" style={{ color: cursor.color }}><span ref={label} className="pointer-events-none invisible absolute z-10 max-w-full truncate whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] text-white" style={{ backgroundColor: cursor.color }}>{cursor.label}{cursor.email ? ` · ${cursor.email}` : ""}</span></div>
+    </div>
+    {duration > 0 ? <>
+      <div className="flex flex-wrap items-center gap-3 text-xs">
+        <Button size="sm" variant="outline" onClick={() => { if (playing) player.current?.pause(); else player.current?.play(time >= duration ? 0 : time); setPlaying(!playing); }}>{playing ? "Pause" : "Play"}</Button>
+        <Select value={speed} onValueChange={value => { if (value) setSpeed(value); }} items={[0.5, 1, 1.5, 2].map(value => ({ value, label: `${value}×` }))}><SelectTrigger aria-label="Replay speed" size="sm" className="w-20 min-w-0"><SelectValue /></SelectTrigger><SelectPopup>{[0.5, 1, 1.5, 2].map(value => <SelectItem key={value} value={value}>{value}×</SelectItem>)}</SelectPopup></Select>
+        <label className="flex items-center gap-1.5"><Switch aria-label="Cursor trail" checked={trail} onCheckedChange={setTrail} />Cursor trail</label>
+        <span className="tabular-nums text-muted-foreground">{(time / 1000).toFixed(1)} / {(duration / 1000).toFixed(1)}s</span>
+      </div>
+      <Slider getAriaLabel={() => "Replay position"} min={0} max={duration} step={100} value={time} onValueChange={value => { const position = Array.isArray(value) ? value[0] : value; player.current?.pause(position); setPlaying(false); setTime(position); updateCursor.current(); }} />
+      {marker !== null ? <Button size="xs" variant="ghost" onClick={() => { player.current?.pause(marker); setTime(marker); setPlaying(false); }}>Report · {(marker / 1000).toFixed(1)}s</Button> : null}
+    </> : null}
+  </section>;
+}

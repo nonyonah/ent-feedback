@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { CameraIcon, CheckIcon, XIcon } from "@/components/icons";
 import { validCapture, type LensCapture } from "@/lens/protocol";
 import { visitorToken } from "@/lib/visitor-token";
+import {compressReplay,requestHostReplay} from '@/lens/replay-client';
+import {maskingProfile,recorderVersion} from '@/lens/replay-privacy';
 
 function hostOrigin() {
   try {
@@ -42,6 +44,10 @@ export function LensReport({ onDone }: { onDone: () => void }) {
   const [description, setDescription] = React.useState("");
   const [email, setEmail] = React.useState(publicUser?.email ?? "");
   const [name,setName]=React.useState("");
+  const [replayEnabled,setReplayEnabled]=React.useState(false);
+  const [includeReplay,setIncludeReplay]=React.useState(false);
+  const [replayReason,setReplayReason]=React.useState('');
+  const pendingReplay=React.useRef<string|undefined>(undefined);
   const [consent, setConsent] = React.useState(true);
   const [error, setError] = React.useState("");
   const [captureConfig, setCaptureConfig] = React.useState<"loading" | "ready" | "off">("loading");
@@ -51,7 +57,7 @@ export function LensReport({ onDone }: { onDone: () => void }) {
     let active = true;
     void loadLensCaptureConfigAction(project.id).then(result => {
       if (!active) return;
-      if (result.ok && result.data.enabled) { setMasks(result.data.maskSelectors); setCaptureConfig("ready"); }
+      if (result.ok && result.data.enabled) { setMasks(result.data.maskSelectors);setReplayEnabled(result.data.replayEnabled);setIncludeReplay(result.data.replayDefaultChecked); setCaptureConfig("ready"); }
       else setCaptureConfig("off");
     }).catch(() => { if (active) setCaptureConfig("off"); });
     return () => { active = false; };
@@ -67,8 +73,10 @@ export function LensReport({ onDone }: { onDone: () => void }) {
       if (event.data.type === "ent:lens-captured" && validCapture(event.data)) {
         const payload = event.data as LensCapture & { type: string };
         setCapture({ ...payload });
+        pendingReplay.current=undefined;
         setPhase("captured");
       }
+      if(event.data.type==='ent:lens-replay-status'&&event.data.available===false){setCapture(current=>current?{...current,replayAvailable:false}:null);setIncludeReplay(false);setReplayReason(event.data.reason==='buffer-limit'?'The page exceeded the replay buffer limit.':event.data.reason==='mutation-limit'?'The page was changing too quickly.':event.data.reason==='dom-limit'?'The page is too large to record safely.':'Replay is unavailable for this report.');}
     };
     window.addEventListener("message", handler);
     return () => window.removeEventListener("message", handler);
@@ -98,6 +106,15 @@ export function LensReport({ onDone }: { onDone: () => void }) {
     setPhase("sending");
     setError("");
     try{
+    if(includeReplay&&replayEnabled&&capture.replayAvailable&&!pendingReplay.current){
+      const events=await requestHostReplay(hostOrigin(),window.parent);
+      const file=await compressReplay(events);
+      const form=new FormData();form.set('workspaceId',project.id);form.set('boardId',activeBoard.id);form.set('guestToken',visitorToken(project.id));form.set('recorderVersion',recorderVersion);form.set('maskingProfile',maskingProfile);form.set('file',file,'replay.json.gz');
+      const response=await fetch('/api/lens/replay',{method:'POST',body:form});
+      const uploaded=await response.json() as {ok:boolean;data?:{id:string};error?:{message:string}};
+      if(!response.ok||!uploaded.ok||!uploaded.data?.id)throw Error(uploaded.error?.message??'Replay upload failed. Submit without replay or try again.');
+      pendingReplay.current=uploaded.data.id;
+    }
     const result = await createLensReportAction(project.id, {
       boardId: activeBoard.id,
       title: titleFrom(description).length>=4?titleFrom(description):"Visual bug report",
@@ -113,6 +130,7 @@ export function LensReport({ onDone }: { onDone: () => void }) {
       networkFailures: consent ? capture.networkFailures : [],
       email: email.trim() || undefined,
       name:name.trim()||undefined,
+      replayId:includeReplay&&capture.replayAvailable?pendingReplay.current:undefined,
       imageData: capture.image,
       consentTechnical: consent,
     }, visitorToken(project.id));
@@ -122,7 +140,7 @@ export function LensReport({ onDone }: { onDone: () => void }) {
       return;
     }
     setPhase("done");
-    }catch{setPhase("captured");setError("Your report could not be sent. Please try again.");}
+    }catch(error){setPhase("captured");setError(error instanceof Error?error.message:"Your report could not be sent. Please try again.");}
   }
 
   if (phase === "done") {
@@ -179,6 +197,10 @@ export function LensReport({ onDone }: { onDone: () => void }) {
         <input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} className="mt-0.5 size-3.5 accent-foreground" />
         <span>Include technical details: browser, console errors and failed requests.</span>
       </label>
+      {replayEnabled&&<label className="flex items-start gap-2.5 text-[12px] leading-4 text-muted-foreground">
+        <input type="checkbox" checked={includeReplay&&Boolean(capture?.replayAvailable)} disabled={!capture?.replayAvailable||phase==='sending'} onChange={event=>setIncludeReplay(event.target.checked)} className="mt-0.5 size-3.5 accent-foreground" />
+        <span>Include a replay of the last 30 seconds? Text is hidden.{capture&&!capture.replayAvailable&&(' '+(replayReason||'Replay is unavailable for this report.'))}</span>
+      </label>}
       {error ? <ErrorNotice>{error}</ErrorNotice> : null}
       <div className="mt-auto flex items-center gap-2">
         <Button type="submit" size="sm" disabled={!capture || phase === "sending"}>

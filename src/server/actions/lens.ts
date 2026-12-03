@@ -1,12 +1,13 @@
 "use server";
 
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '@/server/db/client';
 import { requireAppUser } from '@/server/auth';
 import { requireWorkspaceRole } from '@/server/services/access';
-import { attachments, boards, feedback, lensReports, lensSettings } from '@/server/db/schema';
+import { attachments, boards, feedback, lensReplays, lensReports, lensSettings } from '@/server/db/schema';
+import {lensBrowser,lensCursorIdentity} from '@/lib/lens-cursor';
 import { linkAttachments } from '@/server/attachment-links';
 import { sanitizeImage } from '@/server/image-validation';
 import { deleteImage, putImage } from '@/server/storage';
@@ -76,7 +77,7 @@ export async function createLensReportAction(workspaceId: string, input: unknown
           workspaceId: wid,
           boardId,
           authorUserId: who.user?.id ?? null,
-          guestName: value.name,
+          guestName: null,
           guestEmail: value.email,
           category: 'bug',
           title: value.title,
@@ -90,7 +91,7 @@ export async function createLensReportAction(workspaceId: string, input: unknown
         feedbackId: created.id,
         reporterKey: lensReporterKey(wid, {userId:who.user?.id,guestId:who.guestId}),
         reporterName: value.name || null,
-        visitorLabel: lensVisitorLabel(who.token),
+        visitorLabel: lensVisitorLabel(who.token??(/^[a-f0-9]{64}$/.test(guestToken??'')?guestToken:undefined)),
         pageUrl: page.pageUrl,
         pagePath: page.pagePath,
         viewportW: value.viewport.width,
@@ -157,7 +158,7 @@ export async function loadLensReportAction(workspaceId: string, feedbackId: stri
     const fid = z.uuid().parse(feedbackId);
     const user = await requireAppUser();
     await requireWorkspaceRole(getDb(), { workspaceId: wid, userId: user.id, minimumRole: 'member' });
-    const [settings]=await getDb().select({enabled:lensSettings.enabled}).from(lensSettings).where(eq(lensSettings.workspaceId,wid)).limit(1);
+    const [settings]=await getDb().select({enabled:lensSettings.enabled,replayEnabled:lensSettings.replayEnabled}).from(lensSettings).where(eq(lensSettings.workspaceId,wid)).limit(1);
     if(!settings?.enabled)return null;
     const [report] = await getDb()
       .select({
@@ -174,12 +175,39 @@ export async function loadLensReportAction(workspaceId: string, feedbackId: stri
         consentTechnical: lensReports.consentTechnical,
         createdAt: lensReports.createdAt,
         expiresAt: lensReports.expiresAt,
+        screenshotKey:lensReports.screenshotKey,
+        elementBox:lensReports.elementBox,
+        userAgent:lensReports.userAgent,
+        reporterName:lensReports.reporterName,
+        visitorLabel:lensReports.visitorLabel,
+        reporterKey:lensReports.reporterKey,
+        email:feedback.guestEmail,
       })
       .from(lensReports)
-      .where(and(eq(lensReports.workspaceId, wid), eq(lensReports.feedbackId, fid)))
+      .innerJoin(feedback,and(eq(feedback.workspaceId,lensReports.workspaceId),eq(feedback.id,lensReports.feedbackId)))
+      .where(and(eq(lensReports.workspaceId, wid), eq(lensReports.feedbackId, fid),gt(lensReports.expiresAt,new Date()),isNull(feedback.deletedAt),isNull(feedback.mergedIntoId)))
       .limit(1);
-    return report ?? null;
+    if(!report)return null;
+    const [image]=report.screenshotKey?await getDb().select({id:attachments.id}).from(attachments).where(and(eq(attachments.workspaceId,wid),eq(attachments.storageKey,report.screenshotKey),eq(attachments.feedbackId,fid),eq(attachments.status,'attached'))).limit(1):[];
+    const [replay]=settings.replayEnabled?await getDb().select({id:lensReplays.id,durationMs:lensReplays.durationMs}).from(lensReplays).where(and(eq(lensReplays.workspaceId,wid),eq(lensReplays.lensReportId,report.id),eq(lensReplays.status,'linked'),gt(lensReplays.expiresAt,new Date()))).limit(1):[];
+    const {screenshotKey,userAgent,reporterName,visitorLabel,reporterKey,email,...context}=report;
+    void screenshotKey;
+    return {...context,screenshotId:image?.id??null,replay:replay??null,browser:lensBrowser(userAgent),cursor:lensCursorIdentity(reporterName,visitorLabel,email,reporterKey)};
   });
+}
+
+export async function loadSimilarLensReportsAction(workspaceId:string,feedbackId:string){
+ return runService(async()=>{
+  requireFeature('lens');const wid=z.uuid().parse(workspaceId),fid=z.uuid().parse(feedbackId),db=getDb(),user=await requireAppUser();
+  await requireWorkspaceRole(db,{workspaceId:wid,userId:user.id,minimumRole:'member'});
+  await consumeRateLimit('lens-similar:'+wid+':'+user.id,60,60);
+  const [settings]=await db.select({enabled:lensSettings.enabled}).from(lensSettings).where(eq(lensSettings.workspaceId,wid)).limit(1);
+  if(!settings?.enabled)return {items:[]};
+  const [source]=await db.select({fingerprint:lensReports.fingerprint}).from(lensReports).innerJoin(feedback,and(eq(feedback.workspaceId,lensReports.workspaceId),eq(feedback.id,lensReports.feedbackId))).where(and(eq(lensReports.workspaceId,wid),eq(lensReports.feedbackId,fid),gt(lensReports.expiresAt,new Date()),isNull(feedback.deletedAt),isNull(feedback.mergedIntoId))).limit(1);
+  if(!source)return {items:[]};
+  const items=await db.selectDistinct({id:feedback.id,title:feedback.title,createdAt:feedback.createdAt}).from(lensReports).innerJoin(feedback,and(eq(feedback.workspaceId,lensReports.workspaceId),eq(feedback.id,lensReports.feedbackId))).where(and(eq(lensReports.workspaceId,wid),eq(lensReports.fingerprint,source.fingerprint),ne(lensReports.feedbackId,fid),gt(lensReports.expiresAt,new Date()),isNull(feedback.deletedAt),isNull(feedback.mergedIntoId))).orderBy(desc(feedback.createdAt),desc(feedback.id)).limit(10);
+  return {items};
+ });
 }
 
 export async function loadLensSettingsAction(workspaceId: string) {
@@ -210,8 +238,8 @@ export async function loadLensCaptureConfigAction(workspaceId: string) {
   return runService(async () => {
     requireFeature('lens');
     const wid = z.uuid().parse(workspaceId);
-    const [settings] = await getDb().select({ enabled: lensSettings.enabled, maskSelectors: lensSettings.maskSelectors }).from(lensSettings).where(eq(lensSettings.workspaceId, wid)).limit(1);
-    return { enabled: Boolean(settings?.enabled), maskSelectors: settings?.maskSelectors ?? [] };
+    const [settings] = await getDb().select({ enabled: lensSettings.enabled, maskSelectors: lensSettings.maskSelectors,replayEnabled:lensSettings.replayEnabled,replayDefaultChecked:lensSettings.replayDefaultChecked }).from(lensSettings).where(eq(lensSettings.workspaceId, wid)).limit(1);
+    return { enabled: Boolean(settings?.enabled), maskSelectors: settings?.enabled?settings.maskSelectors:[],replayEnabled:Boolean(settings?.enabled&&settings.replayEnabled),replayDefaultChecked:Boolean(settings?.enabled&&settings.replayEnabled&&settings.replayDefaultChecked) };
   });
 }
 

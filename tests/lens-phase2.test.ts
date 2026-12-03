@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {installCollector} from '../src/lens/collector';
 import {readFileSync} from 'node:fs';
+import {gzipSync} from 'node:zlib';
 
 function host(){
   const listeners=new Map<string,(()=>void)[]>();
@@ -56,9 +57,11 @@ test('failed fetch preserves the original error object and records a body-free p
   collector.teardown();
 });
 
-test('built replay bundle is inert and screenshot library is not in the host bundle',()=>{
+test('recorder and screenshot stay separate from the host bundle and fit the recorder budget',()=>{
   const hostBundle=readFileSync('public/lens.js','utf8'),replay=readFileSync('public/lens-replay.js','utf8');
   assert.ok(hostBundle.includes('lens-screenshot.js'));
   assert.equal(hostBundle.includes('domToCanvas'),false);
-  assert.equal(replay.includes('rrweb'),false);
+  assert.equal(hostBundle.includes('recordCanvas'),false);
+  assert.equal(replay.includes('__entLensReplay'),true);
+  assert.ok(gzipSync(replay).length<40000);
 });

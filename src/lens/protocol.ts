@@ -19,6 +19,7 @@ export type LensCapture = {
   networkFailures: LensNetworkFailure[];
   image?: string;
   tag?: string;
+  replayAvailable?: boolean;
 };
 
 /**
@@ -69,6 +70,7 @@ export function validNetworkFailure(value: unknown): value is LensNetworkFailure
  */
 export function validCapture(value: unknown): value is LensCapture {
   if (!isRecord(value)) return false;
+  if(value.replayAvailable!==undefined&&typeof value.replayAvailable!=='boolean')return false;
   if(value.tag!==undefined&&(typeof value.tag!=='string'||!/^[a-z][a-z0-9-]{0,31}$/.test(value.tag)))return false;
   const viewport = value.viewport;
   if (!isRecord(viewport) || !finite(viewport.width) || !finite(viewport.height)) return false;

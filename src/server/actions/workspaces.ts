@@ -1,5 +1,6 @@
 "use server";
 import {wakeMaintenance} from '@/server/maintenance-wake';
+import {lensReports,lensReplays} from '@/server/db/schema';
 
 import {consumeRateLimit} from "@/server/rate-limit";
 import {requireFeature} from "@/server/features";
@@ -222,7 +223,9 @@ export async function deleteWorkspaceAction(input:{workspaceId:string;confirmati
   const files=await tx.select({key:attachments.storageKey}).from(attachments).where(eq(attachments.workspaceId,wid));
   const chatFiles=await tx.select({key:chatUploads.storageKey}).from(chatUploads).where(eq(chatUploads.workspaceId,wid));
   const changes=await tx.select({key:changelogUploads.storageKey}).from(changelogUploads).where(eq(changelogUploads.workspaceId,wid));
-  const keys=[...new Set([...files,...chatFiles,...changes].map(row=>row.key))];if(keys.length)wakeMaintenance('workspaceFiles');if(keys.length)await tx.insert(jobs).values(keys.map(storageKey=>({type:'workspace_file_cleanup',payload:{storageKey}})));
+  const lensFiles=await tx.select({key:lensReplays.objectKey}).from(lensReplays).where(eq(lensReplays.workspaceId,wid));
+  const lensImages=await tx.select({key:lensReports.screenshotKey}).from(lensReports).where(eq(lensReports.workspaceId,wid));
+  const keys=[...new Set([...files,...chatFiles,...changes,...lensFiles,...lensImages].flatMap(row=>row.key?[row.key]:[]))];if(keys.length)wakeMaintenance('workspaceFiles');if(keys.length)await tx.insert(jobs).values(keys.map(storageKey=>({type:'workspace_file_cleanup',payload:{storageKey}})));
   await tx.delete(jobs).where(sql`${jobs.payload}->>'workspaceId' = ${wid}`);
   await tx.delete(workspaces).where(eq(workspaces.id,wid));
  });

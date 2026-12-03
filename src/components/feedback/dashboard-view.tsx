@@ -52,7 +52,7 @@ export function DashboardView({children}:{children:React.ReactNode}): React.Reac
   const settingsHref=useSettingsHref();
   const route=pathname.split('/').filter(Boolean);
   const segment=route[1];
-  const settingsSections:SettingsSection[]=['branding','account','widget','team','integrations','billing','chat','lens'];
+  const settingsSections:SettingsSection[]=['branding','account','widget','team','integrations','billing','chat'];
   const requestedSection=route[2]??settingsHref.split('/').at(-1);
   const settingsSection:SettingsSection=settingsSections.includes(requestedSection as SettingsSection)?requestedSection as SettingsSection:'branding';
   const known=route[0]==='dashboard'&&(route.length===1||(route.length===2&&['boards','settings','share','conversations','roadmap','changelog',...(features.pulse?['pulse']:[])].includes(segment))||(route.length===3&&segment==='settings'&&settingsSections.includes(route[2] as SettingsSection)));

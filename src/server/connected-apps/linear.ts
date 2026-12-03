@@ -10,6 +10,7 @@ import {linearSettingsSchema,linearDestination} from '@/lib/connected-apps';
 import {publishActivity} from '@/server/activity';
 import {appConfig,appFetch} from './config';
 import {externalRequestId} from './security';
+import {lensEvidence,lensEvidenceText} from '@/server/lens/evidence';
 export const linearCredentials=z.object({accessToken:z.string().min(1),refreshToken:z.string().min(1),expiresAt:z.number()});
 export const linearIssueSchema=z.object({id:z.uuid(),identifier:z.string().max(100),url:z.string().refine(v=>Boolean(linearDestination(v))),team:z.object({id:z.uuid()}),state:z.object({id:z.uuid()}),updatedAt:z.string().datetime()});
 export async function linearGraph<T>(token:string,query:string,variables:Record<string,unknown>={}){
@@ -56,7 +57,7 @@ export async function createOrLinkIssue(input:{connectionId:string;workspaceId:s
  const id=externalRequestId(connection.id+':'+post.id);const found=await linearGraph<{issues:{nodes:unknown[]}}>(token,`query($id:ID!){issues(filter:{id:{eq:$id}},first:1){nodes{${issueFields}}}}`,{id});
  if(found.issues.nodes[0])issue=linearIssueSchema.parse(found.issues.nodes[0]);else{
  const [workspace]=await tx.select({handle:workspaces.handle}).from(workspaces).where(eq(workspaces.id,input.workspaceId));const url=new URL(`/${workspace.handle}/items/${post.id}`,getServerEnv().NEXT_PUBLIC_APP_URL).href;
- const result=await linearGraph<{issueCreate:{success:boolean;issue:unknown}}>(token,`mutation($input:IssueCreateInput!){issueCreate(input:$input){success issue{${issueFields}}}}`,{input:{id,teamId:settings.teamId,stateId:settings.states[post.status],title:post.title,description:post.body+'\n\nEnt feedback: '+url}});if(!result.issueCreate.success)throw new ServiceError('retryable','Linear did not create the issue.');issue=linearIssueSchema.parse(result.issueCreate.issue);
+ const evidence=await lensEvidence(tx,{workspaceId:input.workspaceId,feedbackId:post.id,origin:getServerEnv().NEXT_PUBLIC_APP_URL});const description=post.body+'\n\nEnt feedback: '+url+(evidence?'\n\n'+lensEvidenceText(evidence):'');const result=await linearGraph<{issueCreate:{success:boolean;issue:unknown}}>(token,`mutation($input:IssueCreateInput!){issueCreate(input:$input){success issue{${issueFields}}}}`,{input:{id,teamId:settings.teamId,stateId:settings.states[post.status],title:post.title,description}});if(!result.issueCreate.success)throw new ServiceError('retryable','Linear did not create the issue.');issue=linearIssueSchema.parse(result.issueCreate.issue);
  }}
  if(issue.team.id!==settings.teamId)throw new ServiceError('validation','Choose an issue from the connected Linear team.');
  await tx.insert(linearIssueLinks).values({workspaceId:input.workspaceId,connectionId:connection.id,feedbackId:post.id,issueId:issue.id,identifier:issue.identifier,url:issue.url}).onConflictDoNothing();

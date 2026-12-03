@@ -51,3 +51,11 @@ test('slack digest drops the shipped block when nothing shipped', () => {
   assert.deepEqual(blocks.map(block=>block.type),['header','context','section','section']);
   assert.equal(blocks[3].text.text,'<https://ent.example/pulse|Open in Ent>');
 });
+
+test('digest text drops citation markers from labels and fallback themes', () => {
+  const narrated=pulseDigestText({narratives:[{label:'Exports fail silently [cite:0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0]',explanation:['Two reporters hit this [cite:0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0].']}]});
+  assert.deepEqual(narrated.summary,['Exports fail silently — Two reporters hit this.']);
+  assert.equal(narrated.summary[0].includes('[cite:'),false);
+  const fallback=pulseDigestText({topClusters:[{id:'a',label:'Feedback to review [cite:a]',members:[{}]}]});
+  assert.deepEqual(fallback.summary,['Feedback to review (1 report)']);
+});

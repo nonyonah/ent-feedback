@@ -1,6 +1,8 @@
 "use server";
 
 import {processIntegrationJobs} from "@/server/connected-apps/worker";
+import {deleteFeedbackLensData} from '@/server/lens/deletion';
+import {wakeMaintenance} from '@/server/maintenance-wake';
 
 import { displayedVotes } from "@/server/services/displayed-votes";
 import {requestGuestVerification,guestEmailHash} from '@/server/guest-email';
@@ -200,7 +202,10 @@ export async function mutateFeedbackAction(workspaceId:string,boardId:string,inp
    await tx.delete(feedbackTags).where(and(eq(feedbackTags.workspaceId,wid),eq(feedbackTags.feedbackId,post.id)));
    if(value.tagIds.length)await tx.insert(feedbackTags).values(value.tagIds.map(tagId=>({workspaceId:wid,feedbackId:post.id,tagId})));
   }
-  if(value.type==='delete')await tx.update(feedback).set({deletedAt:new Date(),updatedAt:new Date()}).where(eq(feedback.id,post.id));
+  if(value.type==='delete'){
+   if(await deleteFeedbackLensData(tx,wid,post.id))wakeMaintenance('workspaceFiles');
+   await tx.update(feedback).set({deletedAt:new Date(),updatedAt:new Date()}).where(eq(feedback.id,post.id));
+  }
  });
  const feedbackId=createdId??('id' in value?value.id:undefined);
   if(feedbackId){

@@ -365,7 +365,7 @@ export function PulseScreen({ data, error, busy, tab, onTabChange, onRetry, onCo
     <header className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4">
       <SidebarTrigger className="md:hidden"/>
       <h1 className="text-[13px] font-medium tracking-[-0.135px]">Pulse</h1>
-      {data.enabled && data.canManage && <div className="ms-auto flex items-center gap-1.5">
+      {data.enabled && data.entitled && data.canManage && <div className="ms-auto flex items-center gap-1.5">
         <Popover>
           <PopoverTrigger render={<Button variant="ghost" size="sm" className="text-[13px] text-muted-foreground"/>}>Settings</PopoverTrigger>
           <PopoverPopup align="end" className="w-76">
@@ -393,7 +393,7 @@ export function PulseScreen({ data, error, busy, tab, onTabChange, onRetry, onCo
           {data.canManage ? <Button className="mt-4" size="sm" disabled={busy} onClick={() => onConsent(true)}>{busy ? "Turning on…" : "Turn on Pulse"}</Button> : <p className="mt-3 text-xs leading-5 text-muted-foreground">Only workspace owners and admins can enable Pulse.</p>}
         </div>}
 
-        {data.enabled && (clusters.length === 0 ? <div className="mx-auto max-w-md py-20 text-center">
+        {data.enabled && data.entitled && (clusters.length === 0 ? <div className="mx-auto max-w-md py-20 text-center">
           <h2 className="text-[13px] font-medium leading-5">No themes yet</h2>
           <p className="mt-1 text-[13px] leading-5 text-muted-foreground">Pulse needs a handful of requests that share a problem before it can group them. Themes rebuild the next time this page loads.</p>
           <Button className="mt-4" variant="outline" size="sm" onClick={onRetry}>Refresh</Button>

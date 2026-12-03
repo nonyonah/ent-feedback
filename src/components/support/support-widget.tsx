@@ -4,6 +4,7 @@ import Script from 'next/script';
 import {usePathname} from 'next/navigation';
 import {useEffect,useRef,useSyncExternalStore} from 'react';
 import {applicationOrigin,productionApplicationOrigin} from '@/lib/application-origin';
+import {features} from '@/lib/features';
 
 const subscribe=()=>()=>{};
 function isApplicationHost(){
@@ -26,7 +27,7 @@ export function SupportWidget(){
   window.dispatchEvent(new CustomEvent('ent:host-visibility',{detail:{visible}}));
  },[visible]);
  if(!visible)return null;
- return <Script id="ent-support-widget-loader" src="/widget.js" data-project={workspace} data-board={board} strategy="afterInteractive" onReady={()=>{
+ return <Script id="ent-support-widget-loader" src="/widget.js" data-project={workspace} data-board={board} data-lens={features.lens?'on':undefined} strategy="afterInteractive" onReady={()=>{
   const root=document.getElementById('ent-feedback-widget');
   if(root)root.hidden=!visibility.current;
   window.dispatchEvent(new CustomEvent('ent:host-visibility',{detail:{visible:visibility.current}}));

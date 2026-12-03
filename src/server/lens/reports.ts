@@ -6,6 +6,10 @@ export function lensReporterKey(workspaceId: string, actor: {userId?: string | n
   return identity ? createHash('sha256').update(workspaceId + ':' + identity).digest('hex') : null;
 }
 
+export function lensVisitorLabel(token?:string) {
+  return token ? createHash('sha256').update(token).digest('hex').slice(-4) : null;
+}
+
 /**
  * Every bound here is enforced twice: once by this schema when a widget submits
  * and once by a column check in `lens_reports`, so a stored capture is small
@@ -76,6 +80,7 @@ export const lensSubmission = z.object({
     .max(lensCaps.networkFailures)
     .default([]),
   image: z.uuid().optional(),
+  replayId: z.uuid().optional(),
   imageData: z.string().max(2_800_000).refine(value => /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value), 'Choose a supported image.').optional(),
   name: z.string().trim().max(80).optional(),
   email: z
@@ -86,7 +91,7 @@ export const lensSubmission = z.object({
     .refine(value => !value || z.email().safeParse(value).success, 'Enter a valid email address.')
     .optional(),
   consentTechnical: z.boolean().default(true),
-});
+}).refine(value=>!(value.image&&value.imageData),'Include only one screenshot.');
 
 export type LensSubmission = z.infer<typeof lensSubmission>;
 
@@ -141,8 +146,8 @@ export function lensFingerprint(input: {
 }) {
   const error = scrubbed(input.consoleErrors?.[0] ?? '');
   const failure = input.networkFailures?.[0];
-  const request = failure ? `${failure.method.toUpperCase()} ${failure.path} ${failure.status}` : '';
-  return createHash('sha256').update([input.pagePath, error, request].join('\n')).digest('hex');
+  const request = failure ? `${lensPath(new URL(failure.path,'https://lens.invalid').pathname)} ${failure.status}` : '';
+  return createHash('sha256').update([lensPath(new URL(input.pagePath,'https://lens.invalid').pathname), error, request].join('\n')).digest('hex');
 }
 
 export function lensExpiry(createdAt: Date, retentionDays: number) {

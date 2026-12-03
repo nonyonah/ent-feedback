@@ -1,0 +1,114 @@
+{
+  "browser": "159.0.8154.34",
+  "node": "v24.13.0",
+  "started": "2026-12-03T08:16:18.585Z",
+  "pages": [
+    {
+      "name": "plain",
+      "elapsedMs": 30095,
+      "eventCount": 63,
+      "rawBytes": 8257,
+      "gzipBytes": 931,
+      "eventsPerSecond": 2.1,
+      "retainedHeapDeltaBytes": 741824,
+      "leaks": [
+        "URL_CANARY_987",
+        "PAGE_URL_CANARY_987",
+        "HASH_CANARY_987"
+      ]
+    },
+    {
+      "name": "animation",
+      "elapsedMs": 30148,
+      "eventCount": 32,
+      "rawBytes": 4617,
+      "gzipBytes": 781,
+      "eventsPerSecond": 1.0666666666666667,
+      "retainedHeapDeltaBytes": 976924,
+      "leaks": [
+        "URL_CANARY_987",
+        "PAGE_URL_CANARY_987",
+        "HASH_CANARY_987"
+      ]
+    },
+    {
+      "name": "form",
+      "elapsedMs": 30188,
+      "eventCount": 35,
+      "rawBytes": 5307,
+      "gzipBytes": 859,
+      "eventsPerSecond": 1.1666666666666667,
+      "retainedHeapDeltaBytes": 1534220,
+      "leaks": [
+        "URL_CANARY_987",
+        "FRAGMENT_CANARY_987",
+        "DATA_CANARY_987",
+        "PAGE_URL_CANARY_987",
+        "HASH_CANARY_987"
+      ]
+    },
+    {
+      "name": "media",
+      "elapsedMs": 30257,
+      "eventCount": 32,
+      "rawBytes": 4475,
+      "gzipBytes": 695,
+      "eventsPerSecond": 1.0666666666666667,
+      "retainedHeapDeltaBytes": 706852,
+      "leaks": [
+        "URL_CANARY_987",
+        "PAGE_URL_CANARY_987",
+        "HASH_CANARY_987"
+      ]
+    },
+    {
+      "name": "dashboard",
+      "elapsedMs": 32518,
+      "eventCount": 93,
+      "rawBytes": 959016,
+      "gzipBytes": 48651,
+      "eventsPerSecond": 3.1,
+      "retainedHeapDeltaBytes": 5743608,
+      "leaks": [
+        "URL_CANARY_987",
+        "PAGE_URL_CANARY_987",
+        "HASH_CANARY_987"
+      ]
+    }
+  ],
+  "storm": {
+    "durationMs": 10256,
+    "domAdds": 10000,
+    "eventCount": 106,
+    "rawBytes": 4081562,
+    "gzipBytes": 209161
+  },
+  "ring": {
+    "fullSnapshots": 14,
+    "totalEvents": 678,
+    "retainedEvents": 314,
+    "retainedMs": 30001,
+    "firstTypes": [
+      4,
+      2,
+      3
+    ],
+    "gzipBytes": 3602,
+    "replay": {
+      "constructed": true,
+      "paragraphPresent": true
+    }
+  },
+  "player": {
+    "sandbox": "allow-same-origin",
+    "attached": true,
+    "survives": true,
+    "hostScript": false,
+    "hostInline": false,
+    "replayScript": false,
+    "replayInline": false,
+    "scriptTags": 0,
+    "inlineHandler": null,
+    "compressionStream": "function"
+  }
+}

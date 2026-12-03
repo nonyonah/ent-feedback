@@ -13,6 +13,12 @@ The replying Slack user must be an active member of the Ent workspace, using the
 
 [Invite teammates and choose operators](/guides/team). Operator selection does not change who can read your Slack channel; Slack’s channel membership controls that. Standard emoji and up to three supported image attachments of 2 MB each can be mirrored. Custom Slack emoji are not mirrored as remote images.
 
+## Show Lens evidence
+
+A feedback notification for a post with a [Lens capture](/guides/lens) carries the screenshot with the message, plus context lines for the page, viewport, browser, release, element and a short piece of its text. The screenshot is the same attached image the post holds, so it appears once even when the post has other images, and the three-image limit still leaves room for them.
+
+A private replay is only mentioned: the message says one is attached in Ent and nothing more. Slack never receives a replay link, because replays open for workspace members in Ent alone. If Lens is off, or the report expired, was deleted or was merged, the message goes out without the evidence block.
+
 ## Change live-chat status
 
 Live-chat notifications include actions for **In progress**, **Queue** and **Resolve**, excluding the state already shown on that message. Use **In progress** to reopen a resolved chat. Status changes sync with the Ent dashboard and widget; button clicks do not become visitor-facing messages.

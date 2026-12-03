@@ -1,0 +1,65 @@
+---
+title: "Lens captures and replays"
+description: "Let visitors show you exactly what broke, with a screenshot and an optional private replay."
+---
+
+Lens adds a camera action to the widget’s feedback composer. A visitor picks the part of the page that misbehaved, Ent captures a screenshot with the elements you masked hidden, and the capture travels with the report so you see the same thing they saw.
+
+## Turn Lens on
+
+Lens has two gates, and both must be open:
+
+1. Your deployment sets `NEXT_PUBLIC_LENS_ENABLED=true`.
+2. A workspace owner or admin opens **Settings → Widget**, finds **Lens · Visual bug reports** and turns on **Enable Lens**.
+
+Members do not see the Lens section, and they cannot turn it on. The capture action appears only while Lens is enabled and the widget is allowed to take new feedback. Widgets that were installed before the flag changed pick it up when the page loads with the current configuration; a host that cannot capture never offers the action.
+
+## Choose what a capture keeps
+
+| Control | What it does |
+| --- | --- |
+| Screenshots | Captures a picture of the page. Off removes the image and keeps the rest of the capture. |
+| Console errors | Keeps the last 20 console errors the page produced. |
+| Failed requests | Keeps the last 20 failed requests, without their query strings. |
+| Masked selectors | One CSS selector per line. Matching elements are hidden in the screenshot and cannot be picked. |
+| Retention | Days a capture and its screenshot are kept before both are deleted. |
+
+These controls cover the capture as a whole. A visitor can still decline the screenshot for their own report.
+
+## Choose what a replay keeps
+
+Private replay is a second group, so you can offer screenshots without recording sessions:
+
+| Control | What it does |
+| --- | --- |
+| Enable replay | Lets a visitor include the last 30 seconds of their session with text hidden. |
+| Include by default | Preselects the replay checkbox. Visitors can clear it before submitting. |
+| Replay retention | Days before a private replay is deleted. Capture retention can delete it sooner. |
+
+A replay never becomes a public link. Only members signed in to Ent can open one, and nothing outside Ent receives its address.
+
+## What a visitor does
+
+In the widget, the camera action starts a picker. The visitor moves over the page and selects the element that is wrong, reviews the capture, and submits it with a title and description. If your **Visitor details** settings ask for a name, the Lens form asks for it too, and Ent ignores a name the workspace is not collecting even if a caller sends one directly.
+
+The stored capture keeps the page URL, the page path with identifiers collapsed, the viewport size, the browser, the release, the selected element and a short piece of its text.
+
+## Where the evidence goes
+
+A Lens report is an ordinary feedback post with the screenshot attached, so it appears on the board like any other post. Beyond that, the capture follows the integrations you have connected:
+
+- **Linear:** the issue body gains a **Lens evidence** section listing the page, viewport, browser, release, element and text, with the screenshot inline below it.
+- **Slack:** the message carries the screenshot and the same context lines, and only ever says a private replay exists, never where it is.
+- **Copy for agent:** the prompt names the workspace, the route and the app-router files to open first, then includes the report and the collected evidence as data.
+
+Evidence is attached inside the same transaction that posts the feedback, so a Slack message or Linear issue never gains a screenshot for a report that failed to save. When Lens is off, or the report expired, was deleted or merged into another post, the evidence block is omitted and the notification still goes out.
+
+## Privacy and retention
+
+Masking hides an element from the screenshot, and a replay hides text as it plays. They do not hide the rest of the page.
+
+Screenshots are served from the attachment route with the post, which means anyone who has that link can open the image. Treat them as internal rather than private. Replays are the strictly private half: member-only, never minted into a public URL, and never included in a prompt or a notification.
+
+The Copy for agent prompt redacts email addresses, URL query strings, bearer tokens and keys that look like credentials before anything reaches the clipboard. A path segment that was redacted is also collapsed in the route hints, so the prompt points at `[id]` rather than at the address it replaced.
+
+[Set up the widget](/widget/settings). [Review the Linear integration](/integrations/linear). [Review the Slack integration](/integrations/slack).

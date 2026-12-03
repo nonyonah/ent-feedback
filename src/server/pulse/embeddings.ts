@@ -5,6 +5,7 @@ import {getDb} from '@/server/db/client';
 import {feedback,pulseEmbeddings} from '@/server/db/schema';
 import {getServerEnv} from '@/server/env';
 import {embedTexts} from '@/server/ai/embeddings';
+import {pulseAllowed} from './access';
 
 const batchSize=32;
 const maxPerRun=192;
@@ -27,14 +28,16 @@ export async function refreshPulseEmbeddings(workspaceId:string){
   }
   const stored=new Map((await db.select({feedbackId:pulseEmbeddings.feedbackId,contentHash:pulseEmbeddings.contentHash,model:pulseEmbeddings.model}).from(pulseEmbeddings).where(eq(pulseEmbeddings.workspaceId,workspaceId))).map(row=>[row.feedbackId,row.contentHash+'|'+row.model]));
   const stale=posts.filter(post=>stored.get(post.id)!==pulseEmbeddingHash(post.title,post.body)+'|'+model).slice(0,maxPerRun);
-  let embedded=0;
+  let embedded=0,allowed=true;
   for(let index=0;index<stale.length;index+=batchSize){
+    // Consent is revalidated per batch: a revoke mid-run must stop the next external request.
+    if(!(allowed=await pulseAllowed(workspaceId)))break;
     const batch=stale.slice(index,index+batchSize);
     const vectors=await embedTexts(batch.map(post=>(post.title+'\n'+post.body).trim()));
     await db.insert(pulseEmbeddings).values(batch.map((post,position)=>({workspaceId,feedbackId:post.id,model,contentHash:pulseEmbeddingHash(post.title,post.body),embedding:vectors[position]})))
       .onConflictDoUpdate({target:[pulseEmbeddings.workspaceId,pulseEmbeddings.feedbackId],set:{model,contentHash:sql`excluded.content_hash`,embedding:sql`excluded.embedding`,createdAt:new Date()}});
     embedded+=batch.length;
   }
-  if(posts.length<=2000)await db.delete(pulseEmbeddings).where(and(eq(pulseEmbeddings.workspaceId,workspaceId),notInArray(pulseEmbeddings.feedbackId,posts.map(post=>post.id))));
+  if(allowed&&posts.length<=2000)await db.delete(pulseEmbeddings).where(and(eq(pulseEmbeddings.workspaceId,workspaceId),notInArray(pulseEmbeddings.feedbackId,posts.map(post=>post.id))));
   return embedded;
 }

@@ -1,2 +1,2 @@
-export const instant = false;
-export default function Page(){return null;}
+import {redirect} from 'next/navigation';
+export default function Page(){redirect('/dashboard/settings/widget#lens');}

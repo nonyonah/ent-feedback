@@ -12,6 +12,12 @@ Connect Linear to create an issue from feedback or link an existing issue. Statu
 3. Map the Ent statuses **Open**, **Planned**, **In progress**, and **Shipped** to four distinct states in that team, then save.
 4. Open a feedback request and select **Send to Linear**. Create a new issue or enter an existing issue identifier from the configured team.
 
+## Attach Lens evidence
+
+When a feedback post carries a [Lens capture](/guides/lens), the issue Ent creates includes a **Lens evidence** section in its body: the page, viewport, browser, release, selected element and a short piece of its text, with the screenshot inline below them. When the report has a private replay, the body only says one exists; it never contains a replay link, because replays open for workspace members in Ent alone.
+
+The evidence is read in the same transaction that creates the issue, so an issue is never filed with a screenshot for a report that failed to save. If Lens is off, or the report expired, was deleted or was merged into another post, the section is omitted and the issue is created without it. Status changes still sync both ways as described below.
+
 For status synchronization, enable Issue webhooks on the Ent OAuth app. Ent automatically sends status changes for linked requests to Linear and processes Linear issue updates through webhooks. You can also select **Sync to Linear** on a linked request to send its current Ent status again. The sync changes the issue status only; it does not overwrite its title, description, or comments. To create issues automatically for new requests, enable **Automatically create issues** in Linear settings and save. Existing requests can be sent with **Send to Linear**. Automatic delivery is retried by the maintenance scheduler when Linear is temporarily unavailable.
 
 ## Troubleshooting

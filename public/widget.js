@@ -40,7 +40,7 @@
       visitorId = ""; reportedLoad = false;
       try { localStorage.removeItem(visitorKey); } catch {}
     }
-    if (frame.contentWindow) frame.contentWindow.postMessage({type:"ent:visibility",open,visitorId,analyticsConsent},origin);
+    if (frame.contentWindow) frame.contentWindow.postMessage({type:"ent:visibility",open,visitorId,analyticsConsent,lens:lensEnabled},origin);
   }
   const root = document.createElement("div");
   root.id = "ent-feedback-widget";
@@ -117,7 +117,7 @@
     if (activeAnimation) { activeAnimation.cancel(); activeAnimation = null; }
     open = value;
     positionLauncher();
-    if (frame.contentWindow) frame.contentWindow.postMessage({type:"ent:visibility",open:open},new URL(frame.src).origin);
+    if (frame.contentWindow) frame.contentWindow.postMessage({type:"ent:visibility",open:open,lens:lensEnabled},new URL(frame.src).origin);
     button.setAttribute("aria-expanded", String(open));
     button.setAttribute("aria-label", open ? "Close feedback" : "Submit feedback");
     button.textContent = open ? "Close feedback" : "Submit feedback";
@@ -143,8 +143,15 @@
     };
   }
   // Lens: the host page picks the broken element and captures it; the iframe
-  // only ever receives the result. Nothing is read until the visitor asks.
+  // only ever receives the result.
   let lensState = "idle";
+  let lensConfig = null;
+  let frozenReplay = null;
+  function loadReplay() {
+    if(!lensConfig?.replay||typeof CompressionStream==='undefined'||document.querySelector('script[data-ent-lens-replay]'))return;
+    try{const tag=document.createElement('script');tag.src=origin+'/lens-replay.js';tag.setAttribute('data-ent-lens-replay','');tag.onload=()=>{const start=()=>{try{window.__entLensReplay?.start(lensConfig.mask_selectors);}catch{}};if(typeof window.requestIdleCallback==='function')window.requestIdleCallback(start);else setTimeout(start,200);};document.head.append(tag);}catch{}
+  }
+  window.addEventListener('ent:lens-replay-unavailable',event=>{frozenReplay=null;postToFrame({type:'ent:lens-replay-status',available:false,reason:event.detail?.reason});});
   function postToFrame(message) { if (frame.contentWindow) frame.contentWindow.postMessage(message, origin); }
   function stopLens(reason) { lensState = "idle"; setOpen(true, true); postToFrame({type:"ent:lens-cancelled",reason:reason}); }
   function loadLens() {
@@ -153,35 +160,39 @@
     tag.src = origin + "/lens.js";
     tag.async = true;
     tag.setAttribute("data-ent-lens", "");
+    tag.onload = () => { try { window.__entLens?.configure({console:lensConfig.console,network:lensConfig.network}); } catch {} };
     document.head.append(tag);
   }
   function startLens(request) {
-    if (!lensEnabled) return stopLens("unavailable");
+    if (!lensEnabled || !lensConfig?.lens) return stopLens("unavailable");
     if (lensState === "picking") return;
     lensState = "picking";
+    try{frozenReplay=lensConfig.replay?window.__entLensReplay?.snapshot()??null:null;}catch{frozenReplay=null;}
     setOpen(false, true, false);
     loadLens();
     let attempts = 0;
     (function begin() {
       const api = window.__entLens;
       if (!api) { if (attempts++ < 50) { setTimeout(begin, 60); return; } return stopLens("unavailable"); }
-      const masks = Array.isArray(request && request.maskSelectors) ? request.maskSelectors.filter(item => typeof item === "string").slice(0, 50) : [];
-      api.start({
+      const masks = lensConfig.mask_selectors;
+      try { api.start({
+        screenshot: lensConfig.screenshot,
         release: typeof request?.release === "string" ? request.release.slice(0, 64) : lensRelease,
         maskSelectors: masks,
-        onCaptured: capture => { lensState = "idle"; setOpen(true, true); postToFrame(Object.assign({type:"ent:lens-captured"}, capture)); },
+        onCaptured: capture => { lensState = "idle"; setOpen(true, true); postToFrame(Object.assign({type:"ent:lens-captured",replayAvailable:Boolean(frozenReplay)}, capture)); },
         onCancel: () => stopLens()
-      });
+      }); } catch { stopLens("unavailable"); }
     })();
   }
   button.addEventListener("click", event => {if(!open)publicEvent("widget_opened");setOpen(!open, event.detail === 0);});
   button.addEventListener("keydown", event => { if (event.key === "Escape") setOpen(false, true); });
   window.addEventListener("message", event => {
     if (event.source !== frame.contentWindow || event.origin !== origin || !event.data) return;
-    if (event.data.type === "ent:ready") frame.contentWindow.postMessage({type:"ent:visibility",open:open,visitorId:visitorId,analyticsConsent:analyticsConsent},new URL(frame.src).origin);
+    if (event.data.type === "ent:ready") frame.contentWindow.postMessage({type:"ent:visibility",open:open,visitorId:visitorId,analyticsConsent:analyticsConsent,lens:lensEnabled},new URL(frame.src).origin);
     if (event.data.type === "ent:analytics-event" && ["roadmap_viewed","feedback_submitted","vote_cast","comment_submitted","chat_started","chat_escalated"].includes(event.data.event)) publicEvent(event.data.event,event.data.board);
     if (event.data.type === "ent:close") setOpen(false, event.data.inputModality === "keyboard");
     if (event.data.type === "ent:lens-start") startLens(event.data);
+    if (event.data.type === 'ent:lens-replay-request' && typeof event.data.requestId==='string' && /^[0-9a-f-]{36}$/i.test(event.data.requestId))postToFrame(Object.assign({type:'ent:lens-replay-data',requestId:event.data.requestId},frozenReplay??{}));
     if (event.data.type === "ent:appearance" && /^#[0-9a-f]{6}$/i.test(event.data.accent)) {
       followSystem();
       frame.style.background = button.style.background;
@@ -198,5 +209,15 @@
   setAnalyticsConsent(script.dataset.analyticsConsent === "granted");
   root.append(frame, button);
   document.body.append(root);
+  if (lensEnabled) {
+    try {
+    fetch(origin + "/api/public/lens-config?project=" + encodeURIComponent(project), {signal:AbortSignal.timeout(8000)})
+      .then(response => response.ok ? response.json() : null)
+      .then(config => { if (!config?.lens || ["lens","screenshot","console","network","replay"].some(key=>typeof config[key]!=="boolean") || !Array.isArray(config.mask_selectors) || !config.mask_selectors.every(item=>typeof item==="string"&&item.length<=200) || config.mask_selectors.length>50) return;
+        lensConfig=config;loadLens();
+        if(config.replay){if(typeof window.requestIdleCallback==='function')window.requestIdleCallback(loadReplay);else setTimeout(loadReplay,200);}
+      }).catch(()=>{});
+    } catch {}
+  }
   followSystem();
 })();

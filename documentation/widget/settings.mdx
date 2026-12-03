@@ -25,6 +25,12 @@ Choose Automatic, Within a day, A few days or Within a week. Automatic does not 
 
 Enable chat and set your team’s availability and operators under **Settings → Conversations**. When enabled, Live chat appears beside Feedback in the widget’s bottom navigation. Turning chat off removes that tab and returns an open widget to Feedback. Open widgets refresh configuration periodically; reopening also refreshes it. Chats restore after a refresh when browser storage is available. [Set up live chat](/guides/live-chat).
 
+## Lens captures and replays
+
+Owners and admins see a **Lens · Visual bug reports** section once the deployment enables Lens. **Enable Lens** lets a visitor capture the page when they report a bug, and it stays off until you turn it on. Under **Screenshots**, **Console errors** and **Failed requests** you choose what a capture keeps; **Masked selectors** takes one CSS selector per line for elements that must be hidden in the screenshot and unpickable. **Retention** sets how many days a capture and its screenshot are kept.
+
+**Private replay** is a second group: **Enable replay** offers the last 30 seconds of a session with text hidden, **Include by default** preselects that checkbox, and **Replay retention** sets how many days a replay is kept. Replays stay private to the workspace and are never given a public link. Members do not see this section. [Read how Lens captures work](/guides/lens).
+
 ## Save and preview
 
-Choose **Save changes** to apply edits. **Discard** restores the saved values. Use **Preview widget** to inspect the result, then test it on the website where it is installed.
+The whole page saves together: choose **Save changes** to apply widget, Lens and replay edits in one go, and **Discard** to restore everything that was saved. Sections you do not see, such as Lens for a member, are not loaded and never overwritten. Use **Preview widget** to inspect the result, then test it on the website where it is installed.

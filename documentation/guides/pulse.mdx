@@ -1,0 +1,46 @@
+---
+title: "Pulse summaries"
+description: "Get a weekly summary of what your users asked for, written from the feedback itself."
+---
+
+Pulse reads the feedback your workspace collected over the week and writes a short summary of what people asked for. Each part of the summary cites the posts it came from, so a claim is always one click from the request behind it.
+
+## Turn Pulse on
+
+Pulse has two gates, and both must be open:
+
+1. Your deployment sets `NEXT_PUBLIC_PULSE_ENABLED=true`.
+2. A workspace owner or admin turns on Pulse for the workspace, and the workspace is on the Essentials plan.
+
+The workspace switch is the **Turn on Pulse** button in the dashboard’s Pulse view. It stores consent in the workspace’s AI settings, and every Pulse read, generation and delivery re-checks it together with the plan entitlement. Turn it off and the view closes and queued digests stop. Withdrawing it mid-run stops the remaining batches rather than finishing the digest.
+
+An AI provider (`AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`) is separate from those gates and is not required to finish a digest.
+
+## What a digest contains
+
+A digest groups the week’s requests into clusters, then writes each cluster as a label and two sentences of explanation. Every sentence cites the evidence it rests on, and a sentence that cannot cite a post is rejected rather than published, so the digest does not invent a theme. The citations are internal references: the dashboard replaces each with a small superscript number that matches the theme it came from in the digest, so a sentence points at a theme rather than at a single post, and Slack and email carry the text without the markers.
+
+Numbers in the text are checked against the same evidence. A count that does not appear in the posts behind it is treated as an error, not an estimate.
+
+Without an AI provider, Pulse still groups the week’s requests and finishes the digest, using a template label for each cluster instead of a written one. The digest is delivered like any other, so treating Pulse as AI-only is a mistake.
+
+## Where it arrives
+
+A finished digest appears in the dashboard’s **Pulse** view and is delivered to the channels you connected:
+
+- **Slack:** one message in the configured channel with the workspace name and the digest.
+- **Email:** to the workspace’s active owners and admins. Members who opted in to feedback notifications are not the audience: digest email does not read those preferences, and owners and admins receive it whatever theirs are set to.
+
+Delivery goes through the same queue as other notifications, so a provider failure is retried rather than lost, and a digest is never sent twice for one week.
+
+## Consent and access
+
+With an embedding model configured, Pulse embeds request titles and bodies to cluster them, which sends that text to your AI provider. Each batch re-checks the workspace’s Pulse consent first, so a revoke mid-run stops the remaining batches instead of finishing them. Without an embedding model Pulse clusters from the text itself and sends nothing to a provider for grouping.
+
+A digest that was generated but not yet delivered is also stopped when Pulse is switched off or the workspace loses its entitlement, so revoking access never keeps sending.
+
+## Retention
+
+Digests stay in the workspace with the feedback they describe. Delete or merge a post and later summaries are built from what remains; they do not resurrect removed requests.
+
+[Set your notification preferences](/account/notifications). [Read the Slack integration](/integrations/slack). [Review environment variables](/reference/environment).

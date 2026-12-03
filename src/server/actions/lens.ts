@@ -27,7 +27,6 @@ import {
   lensReporterKey,
   lensVisitorLabel,
 } from '@/server/lens/reports';
-import {lensSettingsInput} from '@/server/lens/config';
 import {linkLensReplay} from '@/server/lens/replays';
 
 /**
@@ -212,29 +211,6 @@ export async function loadSimilarLensReportsAction(workspaceId:string,feedbackId
  });
 }
 
-export async function loadLensSettingsAction(workspaceId: string) {
-  return runService(async () => {
-    requireFeature('lens');
-    const wid = z.uuid().parse(workspaceId);
-    const user = await requireAppUser();
-    await requireWorkspaceRole(getDb(), { workspaceId: wid, userId: user.id, minimumRole: 'admin' });
-    const [settings] = await getDb().select().from(lensSettings).where(eq(lensSettings.workspaceId, wid)).limit(1);
-    return settings
-      ? {
-          enabled: settings.enabled,
-          screenshotEnabled: settings.screenshotEnabled,
-          consoleEnabled: settings.consoleEnabled,
-          networkEnabled: settings.networkEnabled,
-          replayEnabled: settings.replayEnabled,
-          replayDefaultChecked: settings.replayDefaultChecked,
-          replayRetentionDays: settings.replayRetentionDays,
-          maskSelectors: settings.maskSelectors,
-          retentionDays: settings.retentionDays,
-        }
-      : { enabled: false, screenshotEnabled: true, consoleEnabled: true, networkEnabled: true, replayEnabled:false,replayDefaultChecked:false,replayRetentionDays:30, maskSelectors: [] as string[], retentionDays: 90 };
-  });
-}
-
 /** A visitor needs the workspace's masks (and whether capture is on) before the host starts picking. */
 export async function loadLensCaptureConfigAction(workspaceId: string) {
   return runService(async () => {
@@ -242,20 +218,5 @@ export async function loadLensCaptureConfigAction(workspaceId: string) {
     const wid = z.uuid().parse(workspaceId);
     const [settings] = await getDb().select({ enabled: lensSettings.enabled, maskSelectors: lensSettings.maskSelectors,replayEnabled:lensSettings.replayEnabled,replayDefaultChecked:lensSettings.replayDefaultChecked }).from(lensSettings).where(eq(lensSettings.workspaceId, wid)).limit(1);
     return { enabled: Boolean(settings?.enabled), maskSelectors: settings?.enabled?settings.maskSelectors:[],replayEnabled:Boolean(settings?.enabled&&settings.replayEnabled),replayDefaultChecked:Boolean(settings?.enabled&&settings.replayEnabled&&settings.replayDefaultChecked) };
-  });
-}
-
-export async function saveLensSettingsAction(workspaceId: string, input: unknown) {
-  return runService(async () => {
-    requireFeature('lens');
-    const wid = z.uuid().parse(workspaceId);
-    const value = lensSettingsInput.parse(input);
-    const user = await requireAppUser();
-    await requireWorkspaceRole(getDb(), { workspaceId: wid, userId: user.id, minimumRole: 'admin' });
-    await getDb()
-      .insert(lensSettings)
-      .values({ workspaceId: wid, ...value, updatedAt: new Date() })
-      .onConflictDoUpdate({ target: lensSettings.workspaceId, set: { ...value, updatedAt: new Date() } });
-    return value;
   });
 }

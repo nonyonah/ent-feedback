@@ -32,8 +32,8 @@ import { useFeedback } from "@/components/feedback/feedback-provider";
 import { STATUS_ORDER, type FeedbackStatus } from "@/lib/feedback-data";
 
 
-const rowClass = "h-11 gap-2.5 rounded-lg px-2.5 text-[13px] font-medium tracking-[-0.065px] text-muted-foreground hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent data-[active=true]:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar transition-none md:h-8 [&>svg]:size-[15px]";
-const labelClass = "mb-1.5 h-auto px-2 text-[11px] font-semibold uppercase leading-4 tracking-[0.5px] text-muted-foreground";
+const rowClass = "h-10 gap-2 rounded-lg px-2 text-[13px] font-medium tracking-[-0.065px] text-muted-foreground hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent data-[active=true]:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar transition-none md:h-7 [&>svg]:size-[15px]";
+const labelClass = "mb-1 h-auto px-2 text-[10.5px] font-semibold uppercase leading-4 tracking-[0.4px] text-muted-foreground";
 
 export function DashboardSidebar({view,filter,onFilterChange,onCopyLink,copied}:{view:"requests"|"boards"|"share"|"conversations"|"roadmap"|"changelog"|"pulse";filter:"all"|FeedbackStatus;onFilterChange:(filter:"all"|FeedbackStatus)=>void;onCopyLink:()=>void;copied:boolean}) {
  const {project,projects,switchProject,boards,activeBoard}=useProject();const {signOut}=useClerk();
@@ -53,8 +53,8 @@ export function DashboardSidebar({view,filter,onFilterChange,onCopyLink,copied}:
     <NotificationsPanel/>
    </div>
   </SidebarHeader>
-  <SidebarContent className="gap-0 px-3 pb-3">
-   <nav aria-label="Dashboard navigation" className="flex flex-col gap-5 pt-4">
+  <SidebarContent className="gap-0 px-2.5 pb-3">
+   <nav aria-label="Dashboard navigation" className="flex flex-col gap-4 pt-3">
     <SidebarGroup className="p-0"><SidebarGroupLabel className={labelClass}>Workspace</SidebarGroupLabel><SidebarGroupContent><SidebarMenu className="gap-px"><SidebarMenuItem><SidebarMenuButton className={rowClass} data-tour="boards" isActive={view==="boards"} render={<Link prefetch={true} href="/dashboard/boards"/>} onClick={close}><SquaresFourIcon/><span>All boards</span>{count(boards.length)}</SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarGroupContent></SidebarGroup>
     <SidebarGroup data-tour="requests" className="p-0"><SidebarGroupLabel className={labelClass}>Requests</SidebarGroupLabel><SidebarGroupContent><SidebarMenu className="gap-px"><SidebarMenuItem><SidebarMenuButton className={rowClass} render={view === "requests" ? undefined : <Link prefetch={true} href="/dashboard"/>} isActive={view==="requests"&&filter==="all"} aria-pressed={view==="requests"&&filter==="all"} onClick={()=>{onFilterChange("all");close();}}><TrayIcon/><span>All feedback</span>{count(items.length)}</SidebarMenuButton></SidebarMenuItem>{STATUS_ORDER.map(status=><SidebarMenuItem data-tour={status==="open"?"feedback-statuses":undefined} key={status}><SidebarMenuButton className={rowClass} render={view === "requests" ? undefined : <Link prefetch={true} href={"/dashboard?status="+status}/>} isActive={view==="requests"&&filter===status} aria-pressed={view==="requests"&&filter===status} onClick={()=>{onFilterChange(status);close();}}><StatusLabel status={status}/>{count(items.filter(item=>item.status===status).length)}</SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu></SidebarGroupContent></SidebarGroup>
     <SidebarGroup className="p-0"><SidebarGroupLabel className={labelClass}>Product updates</SidebarGroupLabel><SidebarGroupContent><SidebarMenu><SidebarMenuItem><SidebarMenuButton className={rowClass} data-tour="roadmap" isActive={view==="roadmap"} render={<Link prefetch href="/dashboard/roadmap"/>} onClick={close}><RoadmapIcon/><span>Roadmap</span></SidebarMenuButton></SidebarMenuItem><SidebarMenuItem><SidebarMenuButton className={rowClass} data-tour="changelog" isActive={view==="changelog"} render={<Link prefetch href="/dashboard/changelog"/>} onClick={close}><ChangelogIcon/><span>Changelog</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarGroupContent></SidebarGroup>

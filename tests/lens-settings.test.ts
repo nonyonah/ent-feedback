@@ -22,7 +22,7 @@ test('Lens stores reporter names only when workspace widget name collection is e
 
 test('Lens controls live under Widget settings with a legacy URL redirect',async()=>{
  const [widget,settings,route]=await Promise.all(['src/components/feedback/widget-settings-view.tsx','src/components/feedback/dashboard-settings.tsx','src/app/dashboard/settings/lens/page.tsx'].map(path=>readFile(path,'utf8')));
- assert.ok(widget.includes('<LensSettings/>'));
+ assert.ok(widget.includes('<LensSettingsFields value={current.lens}'));assert.ok(widget.includes('id="lens"'),'the legacy deep link still resolves');assert.equal(widget.includes('Save Lens settings'),false,'Lens saves with the page');assert.equal(widget.includes('loadLensSettingsAction'),false,'Lens loads with the page');assert.ok(widget.includes('Save changes'));
  assert.equal(settings.includes('id:"lens",label:"Lens"'),false);
  assert.ok(route.includes("redirect('/dashboard/settings/widget#lens')"));
 });

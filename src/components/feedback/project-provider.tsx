@@ -6,7 +6,7 @@ import type { BoardTemplateId } from "@/lib/board-templates";
 import {features} from "@/lib/features";
 import {createBoardAction,renameBoardAction,reorderBoardsAction,deleteBoardAction} from "@/server/actions/boards";
 import {useUser} from "@clerk/nextjs";
-import {loadNotificationSettingsAction,loadSettingsAction,saveBrandingAction,saveWidgetSettingsAction,saveNotificationSettingsAction} from "@/server/actions/settings";
+import {loadNotificationSettingsAction,loadSettingsAction,saveBrandingAction,saveWidgetSettingsAction,saveNotificationSettingsAction,saveWidgetPageSettingsAction} from "@/server/actions/settings";
 import {usePathname} from "next/navigation";
 
 export type PublicUser = { name: string; email: string; avatar?: string };
@@ -114,6 +114,18 @@ export const defaultWidgetSettings: WidgetSettings = {
   submitNotice: true,
   showChangelog: true,
 };
+export type LensSettingsValue = {
+  enabled: boolean;
+  screenshotEnabled: boolean;
+  consoleEnabled: boolean;
+  networkEnabled: boolean;
+  maskSelectors: string[];
+  retentionDays: number;
+  replayEnabled: boolean;
+  replayDefaultChecked: boolean;
+  replayRetentionDays: number;
+};
+export const defaultLensSettings: LensSettingsValue = { enabled: false, screenshotEnabled: true, consoleEnabled: true, networkEnabled: true, maskSelectors: [], retentionDays: 90, replayEnabled: false, replayDefaultChecked: false, replayRetentionDays: 30 };
 export type TeamInvite = {
   id: string;
   projectId: string;
@@ -163,6 +175,8 @@ type ProjectContextValue = {
   boardsPending: boolean;
   widgetSettings: WidgetSettings;
   updateWidgetSettings: (next: WidgetSettings) => Promise<boolean>;
+  lensSettings: LensSettingsValue;
+  updateWidgetPageSettings: (next: {widget: WidgetSettings; lens: LensSettingsValue}) => Promise<boolean>;
   teamInvites: TeamInvite[];
   inviteTeam: (emails: string[], role: TeamInvite["role"]) => void;
   cancelInvite: (id: string) => void;
@@ -221,6 +235,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const [widgetByProject, setWidgetByProject] = React.useState<
     Record<string, WidgetSettings>
   >({});
+  const [lensByProject, setLensByProject] = React.useState<
+    Record<string, LensSettingsValue>
+  >({});
   const [allInvites, setInvites] = React.useState<TeamInvite[]>([]);
   const [allIntegrations, setIntegrations] = React.useState<IntegrationSetup[]>(
     [],
@@ -242,6 +259,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   }
   const boards = allBoards.filter((board) => board.projectId === project.id);
   const widgetSettings = widgetByProject[project.id] ?? defaultWidgetSettings;
+  const lensSettings = lensByProject[project.id] ?? defaultLensSettings;
   const teamInvites = allInvites.filter(
     (invite) => invite.projectId === project.id,
   );
@@ -323,7 +341,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(()=>{
     if(!clerkUserId||!workspaceReady||!management||!project.id.match(/^[0-9a-f-]{36}$/i))return;
     let cancelled=false;
-    void loadSettingsAction(project.id).then(result=>{if(cancelled)return;if(!result.ok){setSettingsStatus({workspaceId:project.id,ready:false,error:result.error.message});return;}setWidgetByProject(current=>({...current,[project.id]:result.data.widget??defaultWidgetSettings}));setSettingsStatus({workspaceId:project.id,ready:true,error:""});}).catch(()=>{if(!cancelled)setSettingsStatus({workspaceId:project.id,ready:false,error:"Settings could not be loaded. Refresh to retry."});});
+    void loadSettingsAction(project.id).then(result=>{if(cancelled)return;if(!result.ok){setSettingsStatus({workspaceId:project.id,ready:false,error:result.error.message});return;}setWidgetByProject(current=>({...current,[project.id]:result.data.widget??defaultWidgetSettings}));setLensByProject(current=>({...current,[project.id]:(result.data as {lens?:LensSettingsValue|null}).lens??defaultLensSettings}));setSettingsStatus({workspaceId:project.id,ready:true,error:""});}).catch(()=>{if(!cancelled)setSettingsStatus({workspaceId:project.id,ready:false,error:"Settings could not be loaded. Refresh to retry."});});
     return()=>{cancelled=true;};
   },[clerkUserId,workspaceReady,project.id,management,settingsAttempt]);
   React.useEffect(()=>{
@@ -379,6 +397,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   async function updateWidgetSettings(next: WidgetSettings) {
     const workspaceId=project.id;
     return persist(()=>saveWidgetSettingsAction(workspaceId,next),()=>setWidgetByProject(current=>({...current,[workspaceId]:next})));
+  }
+  async function updateWidgetPageSettings(next: {widget: WidgetSettings; lens: LensSettingsValue}) {
+    const workspaceId=project.id;
+    return persist(()=>saveWidgetPageSettingsAction(workspaceId,next),()=>{
+      setWidgetByProject(current=>({...current,[workspaceId]:next.widget}));
+      setLensByProject(current=>({...current,[workspaceId]:next.lens}));
+    });
   }
   function inviteTeam(emails: string[], role: TeamInvite["role"]) {
     if(!features.teams)return;
@@ -479,6 +504,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         deleteBoard,
         widgetSettings,
         updateWidgetSettings,
+        lensSettings,
+        updateWidgetPageSettings,
         teamInvites,
         inviteTeam,
         cancelInvite,

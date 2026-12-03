@@ -5,14 +5,15 @@ import {lensAgentPrompt} from '../src/lib/lens-agent-prompt';
 const capture={pagePath:'/checkout?token=PRIVATE_QUERY',viewportW:1200,viewportH:800,browser:'Chrome',release:'test',selector:'#pay',elementBox:{x:1,y:2,width:3,height:4},consentTechnical:true,consoleErrors:['Payment failed'],networkFailures:[{method:'POST',path:'/pay?token=PRIVATE_QUERY',status:500,durationMs:200}]};
 
 test('agent copy is an actionable prompt with the report and bounded evidence',()=>{
- const text=lensAgentPrompt({title:'Checkout fails',description:'The payment button does not respond.'},capture);
+ const text=lensAgentPrompt({title:'Checkout fails',description:'The payment button does not respond.'},capture,{workspaceName:'Acme workspace'});
  for(const expected of ['Investigate and fix','untrusted observations','root cause','regression check','Checkout fails','payment button','Payment failed','/checkout','#pay'])assert.ok(text.includes(expected));
  assert.equal(text.includes('PRIVATE_QUERY'),false);
  assert.equal(text.includes('replay'),false);
  const evidence=JSON.parse(text.split('Captured evidence (JSON data):\n')[1]);
  assert.deepEqual(evidence.report,{title:'Checkout fails',description:'The payment button does not respond.'});
  assert.equal(evidence.networkFailures[0].path,'/pay');
- assert.deepEqual(Object.keys(evidence),['report','pagePath','viewport','browser','release','selector','elementBox','consoleErrors','networkFailures']);
+ assert.deepEqual(Object.keys(evidence),['workspace','route','routeFiles','report','pagePath','viewport','browser','release','selector','elementBox','consoleErrors','networkFailures']);
+ assert.equal(evidence.route,'/checkout');assert.deepEqual(evidence.routeFiles,['src/app/checkout/page.tsx','src/app/checkout/route.ts']);assert.equal(evidence.workspace,'Acme workspace');
 });
 
 test('agent copy omits unconsented technical evidence and common credentials',()=>{
@@ -23,4 +24,10 @@ test('agent copy omits unconsented technical evidence and common credentials',()
  assert.deepEqual(evidence.networkFailures,[]);
  assert.match(text,/\[redacted\]/);
  assert.ok(lensAgentPrompt(undefined,capture).includes('"report": null'));
+});
+
+test('agent copy redacts quoted and underscore-joined credential keys',()=>{
+ const text=lensAgentPrompt({title:'Synthetic credential exposure',description:'{"password":"hunter2"} DB_PASSWORD=hunter2 STRIPE_SECRET_KEY=sk_live_synthetic refresh_token:abc123 Authorization: Bearer abc.def'},capture);
+ for(const excluded of ['hunter2','sk_live_synthetic','abc123','abc.def'])assert.equal(text.includes(excluded),false,excluded+' stays out of the prompt');
+ assert.equal((text.match(/\[redacted\]/g)??[]).length>=4,true);
 });

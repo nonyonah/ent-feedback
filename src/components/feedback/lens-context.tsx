@@ -41,10 +41,10 @@ const LensPlayer = dynamic(() => import("./lens-player"), { ssr: false });
 
 export function LensContext({ feedbackId, feedback, onOpenRequest }: { feedbackId: string; feedback?: {title: string; description: string}; onOpenRequest?: (id: string) => void }) {
   const { project } = useProject();
-  return <LensContextContent key={project.id + feedbackId} feedbackId={feedbackId} feedback={feedback} workspaceId={project.id} onOpenRequest={onOpenRequest} />;
+  return <LensContextContent key={project.id + feedbackId} feedbackId={feedbackId} feedback={feedback} workspaceId={project.id} workspaceName={project.name} onOpenRequest={onOpenRequest} />;
 }
 
-function LensContextContent({ feedbackId, feedback, workspaceId, onOpenRequest }: { feedbackId: string; feedback?: {title: string; description: string}; workspaceId: string; onOpenRequest?: (id: string) => void }) {
+function LensContextContent({ feedbackId, feedback, workspaceId, workspaceName, onOpenRequest }: { feedbackId: string; feedback?: {title: string; description: string}; workspaceId: string; workspaceName: string; onOpenRequest?: (id: string) => void }) {
   const [report, setReport] = React.useState<Report | null | undefined>(undefined);
   const [similar, setSimilar] = React.useState<{ id: string; title: string; createdAt: Date }[]>([]);
   const [copyStatus, setCopyStatus] = React.useState("");
@@ -112,7 +112,7 @@ function LensContextContent({ feedbackId, feedback, workspaceId, onOpenRequest }
       ) : null}
       {!report.consentTechnical ? <p className="mt-3 text-[11px] text-muted-foreground">The visitor did not include technical details.</p> : null}
       <div className="mt-3 flex items-center gap-2"><Button size="xs" variant="outline" onClick={async () => {
-        try { await navigator.clipboard.writeText(lensAgentPrompt(feedback, report)); setCopyStatus("Prompt copied"); } catch { setCopyStatus("Could not copy"); }
+        try { await navigator.clipboard.writeText(lensAgentPrompt(feedback, report, {workspaceName})); setCopyStatus("Prompt copied"); } catch { setCopyStatus("Could not copy"); }
       }}>Copy for agent</Button><span role="status" className="text-xs text-muted-foreground">{copyStatus}</span></div>
       {onOpenRequest && similar.length ? <div className="mt-3"><p className="text-[11px] font-medium text-muted-foreground">Similar reports</p><ul>{similar.map(item => <li key={item.id}><Button variant="link" size="xs" className="max-w-full justify-start truncate" onClick={() => onOpenRequest(item.id)}>{item.title}</Button></li>)}</ul></div> : null}
     </section>

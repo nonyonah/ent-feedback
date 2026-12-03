@@ -38,3 +38,18 @@ The replay proxy is member-only and same-origin; it returns bounded gzip and log
 - `npm run build:lens`: host, lazy screenshot and disabled replay bundles written.
 - `tests/lens/phase4-browser.mjs`: pass — `privateReads:1, screenshotOutline:true, controls:true, seek:true, reducedMotion:true`; screenshot evidence at `~/.capy/work/lens-phase4/dashboard.png`.
 - Not verified: production bucket anonymity policy, and a live route → Neon → R2 read; both should be established before enabling replay for customers.
+
+## Live verification and review fixes
+
+Added after the first Phase 4 report, with explicit approval to run against a real backend.
+
+The local PostgreSQL 14 instance now has pgvector 0.8.7 built from source against the Homebrew server, the `vector` extension created in `ent_pulse_preview_20261202`, and every pending migration applied (55 of 55 recorded, `lens_replays` and `pulse_embeddings` present). Neon was not touched.
+
+`spikes/lens-replay/live-integration.ts` is the harness. It refuses any database that is not loopback, writes synthetic rows and objects, and removes them in a `finally`. Against real PostgreSQL and the real R2 bucket it passed 30 checks: the upload sanitizer, gzip magic and bounds, padded duration inside the 40-second window, pending-unreadable, link, the member read query, byte-identical R2 round trip, re-scrub on read, the raw cap, a real WebP screenshot round trip, expiry deleting exactly one report and its replay and screenshot rows plus both objects, deletion queuing the linked replay and screenshot keys without a `workspaceId` in the payload, an unlinked pending replay surviving report deletion until its 24-hour sweep, typed name/email copies cleared, and durable cleanup draining the queue with the objects confirmed absent.
+
+Two defects surfaced during the live run and were fixed at the source rather than in the harness:
+
+- `getReplay` consumed the R2 body with `transformToWebStream()`, which stalled until the 15-second abort; it now iterates the SDK body as an async iterable and still aborts past 2,000,000 bytes.
+- The review flagged that a workspace setting alone offered Lens; `src/lib/lens-host.ts` now requires an embedded surface, an explicit `data-lens="on"` capability in the host's origin-checked visibility handshake, and an enabled workspace, and `public/widget.js` carries that capability in all three handshakes.
+
+Still unverified: the bucket's Cloudflare public-access toggle. R2 does not implement bucket policies over the S3 API (501), the app has no `R2_PUBLIC_BASE_URL`, no `lens/` objects existed before this run, and unsigned S3 reads are refused. Confirming the toggle needs the Cloudflare dashboard or a scoped API token.

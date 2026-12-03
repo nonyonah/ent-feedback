@@ -40,7 +40,7 @@
       visitorId = ""; reportedLoad = false;
       try { localStorage.removeItem(visitorKey); } catch {}
     }
-    if (frame.contentWindow) frame.contentWindow.postMessage({type:"ent:visibility",open,visitorId,analyticsConsent},origin);
+    if (frame.contentWindow) frame.contentWindow.postMessage({type:"ent:visibility",open,visitorId,analyticsConsent,lens:lensEnabled},origin);
   }
   const root = document.createElement("div");
   root.id = "ent-feedback-widget";
@@ -117,7 +117,7 @@
     if (activeAnimation) { activeAnimation.cancel(); activeAnimation = null; }
     open = value;
     positionLauncher();
-    if (frame.contentWindow) frame.contentWindow.postMessage({type:"ent:visibility",open:open},new URL(frame.src).origin);
+    if (frame.contentWindow) frame.contentWindow.postMessage({type:"ent:visibility",open:open,lens:lensEnabled},new URL(frame.src).origin);
     button.setAttribute("aria-expanded", String(open));
     button.setAttribute("aria-label", open ? "Close feedback" : "Submit feedback");
     button.textContent = open ? "Close feedback" : "Submit feedback";
@@ -188,7 +188,7 @@
   button.addEventListener("keydown", event => { if (event.key === "Escape") setOpen(false, true); });
   window.addEventListener("message", event => {
     if (event.source !== frame.contentWindow || event.origin !== origin || !event.data) return;
-    if (event.data.type === "ent:ready") frame.contentWindow.postMessage({type:"ent:visibility",open:open,visitorId:visitorId,analyticsConsent:analyticsConsent},new URL(frame.src).origin);
+    if (event.data.type === "ent:ready") frame.contentWindow.postMessage({type:"ent:visibility",open:open,visitorId:visitorId,analyticsConsent:analyticsConsent,lens:lensEnabled},new URL(frame.src).origin);
     if (event.data.type === "ent:analytics-event" && ["roadmap_viewed","feedback_submitted","vote_cast","comment_submitted","chat_started","chat_escalated"].includes(event.data.event)) publicEvent(event.data.event,event.data.board);
     if (event.data.type === "ent:close") setOpen(false, event.data.inputModality === "keyboard");
     if (event.data.type === "ent:lens-start") startLens(event.data);

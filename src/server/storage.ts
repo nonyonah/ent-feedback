@@ -14,8 +14,8 @@ export async function getReplay(key:string){
  try{
   const object=await client.send(new GetObjectCommand({Bucket:bucket,Key:key}),{abortSignal:AbortSignal.timeout(15000)});
   if(!object.Body||(object.ContentLength??0)>2000000)throw Error('Replay is unavailable');
-  const reader=object.Body.transformToWebStream().getReader(),chunks:Uint8Array[]=[];let size=0;
-  try{while(true){const part=await reader.read();if(part.done)break;size+=part.value.length;if(size>2000000){await reader.cancel();throw Error('Replay exceeds its limit');}chunks.push(part.value);}}finally{reader.releaseLock();}
+  const chunks:Uint8Array[]=[];let size=0;
+  for await(const part of object.Body as AsyncIterable<Uint8Array>){size+=part.length;if(size>2000000)throw Error('Replay exceeds its limit');chunks.push(Buffer.from(part));}
   return Buffer.concat(chunks);
  }finally{client.destroy();}
 }

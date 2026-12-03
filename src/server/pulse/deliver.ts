@@ -7,6 +7,8 @@ import {unseal} from '@/server/integration-crypto';
 import {secretSchema} from '@/server/integrations';
 import {slackApi} from '@/server/chat/slack';
 import {sendPulseDigestEmail} from '@/server/email';
+import {features} from '@/lib/features';
+import {pulseAllowed} from './access';
 
 export type PulseDigestDelivery='slack'|'email'|'skipped';
 
@@ -65,7 +67,13 @@ export type PulseDeliveryTools={postToSlack:typeof slackApi;sendEmail:typeof sen
 
 export async function deliverPulseDigest(workspaceId:string,digestId:string,{now=new Date(),tools}:{now?:Date;tools?:Partial<PulseDeliveryTools>}={}):Promise<PulseDigestDelivery>{
   const db=getDb();
-  const [digest]=await db.update(pulseDigests).set({deliveredAt:now,deliveryAttempts:sql`${pulseDigests.deliveryAttempts} + 1`,updatedAt:now}).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.id,digestId),eq(pulseDigests.status,'completed'),isNull(pulseDigests.deliveredAt))).returning({id:pulseDigests.id,payload:pulseDigests.payload});
+  // Claim and authorization share one lock so a revoke cannot slip between the check and the send.
+  const digest=await db.transaction(async tx=>{
+    await tx.select().from(workspaceAiSettings).where(eq(workspaceAiSettings.workspaceId,workspaceId)).for('update');
+    if(!await pulseAllowed(workspaceId,tx))return null;
+    const [claimed]=await tx.update(pulseDigests).set({deliveredAt:now,deliveryAttempts:sql`${pulseDigests.deliveryAttempts} + 1`,updatedAt:now}).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.id,digestId),eq(pulseDigests.status,'completed'),isNull(pulseDigests.deliveredAt))).returning({id:pulseDigests.id,payload:pulseDigests.payload});
+    return claimed??null;
+  });
   if(!digest)return 'skipped';
   const release=()=>db.update(pulseDigests).set({deliveredAt:null,updatedAt:new Date()}).where(and(eq(pulseDigests.workspaceId,workspaceId),eq(pulseDigests.id,digestId)));
   const deliveryTools={postToSlack:tools?.postToSlack??slackApi,sendEmail:tools?.sendEmail??sendPulseDigestEmail};
@@ -82,13 +90,21 @@ export async function deliverPulseDigest(workspaceId:string,digestId:string,{now
 export const deliveryAttemptLimit=24;
 
 export async function deliverPendingPulseDigests(limit=2){
+  if(!features.pulse)return 0;
   const db=getDb();
   const rows=await db.select({id:pulseDigests.id,workspaceId:pulseDigests.workspaceId}).from(pulseDigests)
     .innerJoin(workspaceAiSettings,and(eq(workspaceAiSettings.workspaceId,pulseDigests.workspaceId),eq(workspaceAiSettings.pulseEnabled,true)))
     .where(and(eq(pulseDigests.status,'completed'),isNull(pulseDigests.deliveredAt),lt(pulseDigests.deliveryAttempts,deliveryAttemptLimit),gte(pulseDigests.createdAt,new Date(Date.now()-30*86400000))))
     .orderBy(pulseDigests.deliveryAttempts,pulseDigests.createdAt).limit(Math.max(1,Math.min(5,limit)));
   let delivered=0;
-  for(const row of rows)if(await deliverPulseDigest(row.workspaceId,row.id)!=='skipped')delivered++;
+  for(const row of rows){
+    // A revoked or lapsed workspace stops its queued digests instead of sending them out.
+    if(!await pulseAllowed(row.workspaceId)){
+      await db.update(pulseDigests).set({status:'failed',updatedAt:new Date()}).where(and(eq(pulseDigests.workspaceId,row.workspaceId),eq(pulseDigests.id,row.id),eq(pulseDigests.status,'completed'),isNull(pulseDigests.deliveredAt)));
+      continue;
+    }
+    if(await deliverPulseDigest(row.workspaceId,row.id)!=='skipped')delivered++;
+  }
   return delivered;
 }
 

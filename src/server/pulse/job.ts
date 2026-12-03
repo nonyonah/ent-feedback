@@ -2,9 +2,8 @@ import 'server-only';
 import {randomUUID} from 'node:crypto';
 import {and, asc, eq, gte, isNull, lt, lte, sql} from 'drizzle-orm';
 import {z} from 'zod';
-import {getDb, type Queryable} from '@/server/db/client';
+import {getDb} from '@/server/db/client';
 import {feedback, jobs, pulseDigests, pulseLlmLogs, workspaceAiSettings} from '@/server/db/schema';
-import {getWorkspaceEntitlements} from '@/server/billing/access';
 import {features} from '@/lib/features';
 import {getServerEnv} from '@/server/env';
 import {jsonCompletion} from '@/server/ai/json-completion';
@@ -14,15 +13,11 @@ import {pulseBudgetAllows, pulseReservation} from './budget';
 import {generateWeeklySummary, mondayUtc} from '@/server/ai/weekly-summary';
 import {deliverPendingPulseDigests,deliverPulseDigest} from './deliver';
 import {refreshPulseEmbeddings} from './embeddings';
+import {pulseAllowed} from './access';
 
+export {pulseAllowed};
 const type='pulse_digest';
 const jobPayload=z.object({workspaceId:z.uuid(),digestId:z.uuid(),periodEnd:z.iso.datetime().optional()}).strict();
-
-export async function pulseAllowed(workspaceId:string,db:Queryable=getDb()){
-  if(!features.pulse)return false;
-  const [setting]=await db.select({enabled:workspaceAiSettings.pulseEnabled}).from(workspaceAiSettings).where(eq(workspaceAiSettings.workspaceId,workspaceId));
-  return Boolean(setting?.enabled&&(await getWorkspaceEntitlements(workspaceId,db)).canPulse);
-}
 
 export async function enqueuePulseDigest(workspaceId:string,now=new Date(),periodEnd=now){
   return getDb().transaction(async tx=>{
@@ -58,10 +53,17 @@ export async function regeneratePulseDigest(workspaceId:string,now=new Date()){
 
 /** Drains due digest jobs, including retries the weekly stage left parked. */
 export async function processPendingPulseDigests(limit=1){
+  if(!features.pulse)return {processed:0};
   const now=new Date(),db=getDb(),batch=Math.max(1,Math.min(5,limit));
-  const due=await db.select({id:jobs.id,payload:jobs.payload}).from(jobs)
-    .where(and(eq(jobs.type,type),eq(jobs.status,'pending'),lte(jobs.runAt,now),sql`${jobs.attempts}<${jobs.maxAttempts}`))
-    .orderBy(asc(jobs.runAt),asc(jobs.id)).limit(batch);
+  const due=await db.transaction(async tx=>{
+    // A worker that timed out leaves a running lease the digest never recovers on its own.
+    const expired=and(eq(jobs.type,type),eq(jobs.status,'running'),lt(jobs.lockedAt,new Date(now.getTime()-10*60000)));
+    await tx.update(jobs).set({status:'failed',lockedAt:null,lastError:'Pulse lease expired',updatedAt:now}).where(and(expired,sql`${jobs.attempts}>=${jobs.maxAttempts}`));
+    await tx.update(jobs).set({status:'pending',lockedAt:null,updatedAt:now}).where(and(expired,sql`${jobs.attempts}<${jobs.maxAttempts}`));
+    return tx.select({id:jobs.id,payload:jobs.payload}).from(jobs)
+      .where(and(eq(jobs.type,type),eq(jobs.status,'pending'),lte(jobs.runAt,now),sql`${jobs.attempts}<${jobs.maxAttempts}`))
+      .orderBy(asc(jobs.runAt),asc(jobs.id)).limit(batch).for('update',{skipLocked:true});
+  });
   let processed=0;
   for(const row of due){
     const {workspaceId,digestId,periodEnd}=jobPayload.parse(row.payload);

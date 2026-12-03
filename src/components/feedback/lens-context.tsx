@@ -70,28 +70,28 @@ function LensContextContent({ feedbackId, feedback, workspaceId, workspaceName, 
   const box = report.elementBox;
   const outline = box ? { left: percent(box.x, report.viewportW), top: percent(box.y, report.viewportH), right: percent(box.x + box.width, report.viewportW), bottom: percent(box.y + box.height, report.viewportH) } : null;
   return (
-    <section aria-label="Lens context" className="mt-4 rounded-xl border border-border bg-card p-3.5">
+    <section aria-label="Lens context" className="mt-4 min-w-0 rounded-xl border border-border bg-card p-3.5">
       <header className="flex flex-wrap items-center gap-2">
         <CameraIcon className="size-4 text-muted-foreground" />
         <h3 className="text-[13px] font-semibold">Lens capture</h3>
-        <div className="ml-auto flex min-w-0 flex-wrap gap-1">{environment.map(value => <Badge key={value} size="sm" variant="secondary" className="max-w-full truncate">{value}</Badge>)}</div>
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap gap-1">{environment.map(value => <Badge key={value} size="sm" variant="secondary" className="max-w-full truncate">{value}</Badge>)}</div>
       </header>
       {report.screenshotId ? <div className="relative mt-3 overflow-hidden rounded-lg border border-border" style={{ aspectRatio: `${report.viewportW} / ${report.viewportH}` }}>
         <Image unoptimized width={report.viewportW} height={report.viewportH} src={`/api/attachments/${encodeURIComponent(report.screenshotId)}`} alt="Masked page captured by Lens" className="block h-full w-full object-fill" />
         {outline ? <span aria-label="Selected element" className="pointer-events-none absolute border-2 border-primary bg-primary/10" style={{ left: `${outline.left}%`, top: `${outline.top}%`, width: `${Math.max(0, outline.right - outline.left)}%`, height: `${Math.max(0, outline.bottom - outline.top)}%` }} /> : null}
       </div> : null}
       {report.replay ? <LensPlayer key={report.replay.id} workspaceId={workspaceId} replayId={report.replay.id} cursor={report.cursor} /> : <p className="mt-3 text-[12px] leading-5 text-muted-foreground">No replay was attached to this report. Enable replay in Widget settings and include it when sending a new report.</p>}
-      <dl className="mt-2.5 grid gap-1.5 text-[12px] leading-4">
-        <div className="flex gap-2"><dt className="w-16 shrink-0 text-muted-foreground">Page</dt><dd className="truncate font-mono text-[11px]">{report.pagePath}</dd></div>
-        {report.selector ? <div className="flex gap-2"><dt className="w-16 shrink-0 text-muted-foreground">Element</dt><dd className="truncate font-mono text-[11px]">{report.selector}</dd></div> : null}
-        {report.elementText ? <div className="flex gap-2"><dt className="w-16 shrink-0 text-muted-foreground">Text</dt><dd className="truncate">{report.elementText}</dd></div> : null}
+      <dl className="mt-2.5 grid min-w-0 gap-1.5 text-[12px] leading-4">
+        <div className="flex min-w-0 gap-2"><dt className="w-16 shrink-0 text-muted-foreground">Page</dt><dd className="min-w-0 flex-1 break-words font-mono text-[11px] [overflow-wrap:anywhere]">{report.pagePath}</dd></div>
+        {report.selector ? <div className="flex min-w-0 gap-2"><dt className="w-16 shrink-0 text-muted-foreground">Element</dt><dd className="min-w-0 flex-1 break-words font-mono text-[11px] [overflow-wrap:anywhere]">{report.selector}</dd></div> : null}
+        {report.elementText ? <div className="flex min-w-0 gap-2"><dt className="w-16 shrink-0 text-muted-foreground">Text</dt><dd className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{report.elementText}</dd></div> : null}
       </dl>
       {report.consentTechnical && report.consoleErrors.length > 0 ? (
         <div className="mt-3">
           <p className="text-[11px] font-medium text-muted-foreground">Console</p>
           <ul className="mt-1 grid gap-1">
             {report.consoleErrors.slice(0, 5).map((error, index) => (
-              <li key={index} className="rounded-md bg-control-quiet px-2 py-1 font-mono text-[11px] leading-4 break-words">{error}</li>
+              <li key={index} className="rounded-md bg-control-quiet px-2 py-1 font-mono text-[11px] leading-4 break-words [overflow-wrap:anywhere]">{error}</li>
             ))}
           </ul>
         </div>
@@ -101,20 +101,20 @@ function LensContextContent({ feedbackId, feedback, workspaceId, workspaceName, 
           <p className="text-[11px] font-medium text-muted-foreground">Failed requests</p>
           <ul className="mt-1 grid gap-1">
             {report.networkFailures.slice(0, 5).map((failure, index) => (
-              <li key={index} className="flex items-center gap-2 rounded-md bg-control-quiet px-2 py-1 font-mono text-[11px] leading-4">
-                <span className="font-semibold">{failure.method}</span>
-                <span className="truncate">{failure.path}</span>
-                <span className="ml-auto text-muted-foreground">{failure.status || "network"}</span>
+              <li key={index} className="flex min-w-0 items-center gap-2 rounded-md bg-control-quiet px-2 py-1 font-mono text-[11px] leading-4">
+                <span className="shrink-0 font-semibold">{failure.method}</span>
+                <span className="min-w-0 flex-1 truncate">{failure.path}</span>
+                <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">{failure.status || "network"}</span>
               </li>
             ))}
           </ul>
         </div>
       ) : null}
       {!report.consentTechnical ? <p className="mt-3 text-[11px] text-muted-foreground">The visitor did not include technical details.</p> : null}
-      <div className="mt-3 flex items-center gap-2"><Button size="xs" variant="outline" onClick={async () => {
+      <div className="mt-3 flex flex-wrap items-center gap-2"><Button size="xs" variant="outline" onClick={async () => {
         try { await navigator.clipboard.writeText(lensAgentPrompt(feedback, report, {workspaceName})); setCopyStatus("Prompt copied"); } catch { setCopyStatus("Could not copy"); }
       }}>Copy for agent</Button><span role="status" className="text-xs text-muted-foreground">{copyStatus}</span></div>
-      {onOpenRequest && similar.length ? <div className="mt-3"><p className="text-[11px] font-medium text-muted-foreground">Similar reports</p><ul>{similar.map(item => <li key={item.id}><Button variant="link" size="xs" className="max-w-full justify-start truncate" onClick={() => onOpenRequest(item.id)}>{item.title}</Button></li>)}</ul></div> : null}
+      {onOpenRequest && similar.length ? <div className="mt-3"><p className="text-[11px] font-medium text-muted-foreground">Similar reports</p><ul className="grid min-w-0 gap-1">{similar.map(item => <li key={item.id} className="min-w-0"><Button variant="link" size="xs" className="max-w-full justify-start truncate" onClick={() => onOpenRequest(item.id)}>{item.title}</Button></li>)}</ul></div> : null}
     </section>
   );
 }

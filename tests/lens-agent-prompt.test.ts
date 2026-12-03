@@ -48,3 +48,10 @@ test('route hints never carry an email or other redacted path segment',()=>{
  assert.equal(evidence.route,'/invite/[id]');
  assert.deepEqual(evidence.routeFiles,['src/app/invite/[id]/page.tsx','src/app/invite/[id]/route.ts']);
 });
+
+test('route hints leave a static folder with symbols alone',()=>{
+ const text=lensAgentPrompt(undefined,{...capture,pagePath:'/c++'});
+ const evidence=JSON.parse(text.split('Captured evidence (JSON data):\n')[1]);
+ assert.equal(evidence.route,'/c++');
+ assert.deepEqual(evidence.routeFiles,['src/app/c++/page.tsx','src/app/c++/route.ts']);
+});

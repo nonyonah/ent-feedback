@@ -13,8 +13,8 @@ type CaptureContext = {
 };
 
 const identifier=/^(?::id|\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-/** A stored path already carries `:id`, and a redacted segment cannot name a folder. */
-const dynamic=(segment:string)=>identifier.test(segment)||/[^A-Za-z0-9._~-]/.test(segment);
+/** A stored path already carries `:id`; a redacted segment keeps its bracket marker. */
+const dynamic=(segment:string)=>identifier.test(segment)||/[\[\]]/.test(segment);
 
 /**
  * Where the agent should look first. The page path collapses ids the same way

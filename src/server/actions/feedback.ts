@@ -27,6 +27,10 @@ import {publishActivity} from '@/server/activity';
 import {consumeRateLimit} from '@/server/rate-limit';
 import {readWorkspaceAiSettings,aiProviderConfigured} from '@/server/ai/settings';
 import {findSemanticDuplicates} from '@/server/ai/semantic-duplicates';
+import {features} from '@/lib/features';
+import {getWorkspaceEntitlements} from '@/server/billing/access';
+import {workspaceAiSettings} from '@/server/db/schema';
+import {replacePulseDuplicateHints,type DuplicateHintSnapshot} from '@/server/pulse/duplicate-hints';
 import {enqueueShippedChangelog} from '@/server/changelog/ai-jobs';
 import {enqueueClassification} from '@/server/ai/classification-jobs';
 import {runService,ServiceError} from '@/server/result';
@@ -83,13 +87,30 @@ async function readBoard(workspaceId:string,boardId:string|undefined,who:Awaited
  const items=posts.map(post=>({historyCount:post.historyCount,commentCount:post.commentCount,nextCommentCursor:replies.filter(r=>r.feedbackId===post.id).length>ACTIVITY_PAGE_SIZE?feedbackCursor(replies.filter(r=>r.feedbackId===post.id)[ACTIVITY_PAGE_SIZE-1]):null,nextHistoryCursor:history.filter(r=>r.feedbackId===post.id).length>ACTIVITY_PAGE_SIZE?feedbackCursor(history.filter(r=>r.feedbackId===post.id)[ACTIVITY_PAGE_SIZE-1]):null,id:post.id,isSample:post.isSample,canEditCategory:Boolean(who.user&&(who.user.id===post.authorUserId||membership?.role==='owner'||membership?.role==='admin')),boardId:post.boardId,category:post.category,tags:labels.filter(tag=>tag.feedbackId===post.id).map(({id,name})=>({id,name})),title:post.title,description:post.description,status:post.status,author:post.guestName??post.author??'Anonymous',avatarUrl:post.guestName?undefined:post.avatarUrl??undefined,initials:'',createdAt:time(post.created),createdOrder:post.created.getTime(),votes:post.votes,voted:post.voted,following:post.following,images:files.filter(file=>file.feedbackId===post.id).map(file=>'/api/attachments/'+file.id),statusHistory:history.filter(event=>event.feedbackId===post.id).slice(0,ACTIVITY_PAGE_SIZE).map(event=>({id:event.id,author:event.author??'Team',previousStatus:event.previousStatus,status:event.status,time:time(event.created),createdOrder:event.created.getTime()})),comments:replies.filter(reply=>reply.feedbackId===post.id).slice(0,ACTIVITY_PAGE_SIZE).map(reply=>({id:reply.id,parentCommentId:reply.parentCommentId??undefined,images:files.filter(file=>file.commentId===reply.id).map(file=>'/api/attachments/'+file.id),author:reply.guestName??reply.author??'Anonymous',avatarUrl:reply.guestName?undefined:reply.avatarUrl??undefined,initials:'',time:time(reply.created),createdOrder:reply.created.getTime(),body:reply.body,kind:(reply.role==='owner'||reply.role==='admin'?'owner':'user') as 'owner'|'user',likes:reply.likes,liked:reply.liked}))}));
  return {items,nextCursor:candidates.length>FEEDBACK_PAGE_SIZE?feedbackCursor(posts[posts.length-1]):null};
 }
-export async function searchExistingFeedbackAction(workspaceId:string,query:string){return runService(async()=>{
+export async function searchExistingFeedbackAction(workspaceId:string,query:string,sourceFeedbackId?:string){return runService(async()=>{
  await limitFeedbackReadRequest();const wid=uuid.parse(workspaceId);const text=z.string().trim().min(2).max(160).parse(query).toLowerCase();const terms=text.split(/\s+/).filter(Boolean).slice(0,8);
  const db=getDb(),fields={id:feedback.id,isSample:feedback.isSample,boardId:feedback.boardId,title:feedback.title,category:feedback.category,status:feedback.status,votes:displayedVotes};
  const eligible=and(eq(feedback.workspaceId,wid),isNull(feedback.deletedAt),isNull(feedback.mergedIntoId));
  const matches=await db.select(fields).from(feedback).where(and(eligible,...terms.map(term=>sql`position(${term} in lower(${feedback.title} || ' ' || ${feedback.body})) > 0`))).orderBy(desc(sql`position(${text} in lower(${feedback.title})) > 0`),desc(feedback.createdAt),desc(feedback.id)).limit(8);
  // Similarity is optional and never prevents ordinary feedback search or submission.
- try{if(!aiProviderConfigured()||!(await readWorkspaceAiSettings(wid)).feedbackEnabled)return matches;await consumeRateLimit('ai:duplicate-search:'+wid,120,3600);const candidates=await db.select({...fields,body:feedback.body}).from(feedback).where(eligible).orderBy(desc(feedback.createdAt),desc(feedback.id)).limit(120);const ids=await findSemanticDuplicates(text,candidates);const byId=new Map(candidates.map(candidate=>[candidate.id,{id:candidate.id,isSample:candidate.isSample,boardId:candidate.boardId,title:candidate.title,category:candidate.category,status:candidate.status,votes:candidate.votes}]));return [...new Map([...ids.flatMap(id=>{const candidate=byId.get(id);return candidate?[candidate]:[];}),...matches].map(candidate=>[candidate.id,candidate])).values()].slice(0,8);}catch{return matches;}
+ try{
+  if(!aiProviderConfigured()||!(await readWorkspaceAiSettings(wid)).feedbackEnabled)return matches;
+  let source:DuplicateHintSnapshot|undefined;
+  if(sourceFeedbackId&&features.pulse){
+   const [setting]=await db.select({enabled:workspaceAiSettings.pulseEnabled}).from(workspaceAiSettings).where(eq(workspaceAiSettings.workspaceId,wid));
+   if(setting?.enabled&&(await getWorkspaceEntitlements(wid)).canPulse){
+    const user=await requireAppUser();await requireWorkspaceRole(db,{workspaceId:wid,userId:user.id,minimumRole:'member'});
+    const [post]=await db.select({id:feedback.id,title:feedback.title,updatedAt:sql<string>`${feedback.updatedAt}::text`}).from(feedback).where(and(eligible,eq(feedback.id,uuid.parse(sourceFeedbackId))));
+    if(post&&post.title.trim().toLowerCase()===text)source=post;
+   }
+  }
+  await consumeRateLimit('ai:duplicate-search:'+wid,120,3600);
+  const candidates=await db.select({...fields,body:feedback.body,updatedAt:sql<string>`${feedback.updatedAt}::text`}).from(feedback).where(eligible).orderBy(desc(feedback.createdAt),desc(feedback.id)).limit(120);
+  const ids=await findSemanticDuplicates(text,candidates);
+  if(source)try{await replacePulseDuplicateHints(wid,source,candidates.filter(candidate=>ids.includes(candidate.id)));}catch{}
+  const byId=new Map(candidates.map(candidate=>[candidate.id,{id:candidate.id,isSample:candidate.isSample,boardId:candidate.boardId,title:candidate.title,category:candidate.category,status:candidate.status,votes:candidate.votes}]));
+  return [...new Map([...ids.flatMap(id=>{const candidate=byId.get(id);return candidate?[candidate]:[];}),...matches].map(candidate=>[candidate.id,candidate])).values()].slice(0,8);
+ }catch{return matches;}
 });}
 
 // Public, bounded summaries for the widget Home hub. No visitor or contact data.
@@ -153,7 +174,7 @@ export async function mutateFeedbackAction(workspaceId:string,boardId:string,inp
   if(value.type==='comment'){
    if(value.parentCommentId){const [parent]=await tx.select().from(comments).where(and(eq(comments.id,value.parentCommentId),eq(comments.feedbackId,post.id),eq(comments.workspaceId,wid),isNull(comments.deletedAt))).limit(1);if(!parent)throw new ServiceError('not_found','The comment you are replying to is unavailable.');}
    const recordId=requestRecordId(wid+':'+post.id+':'+(who.user?.id??who.guestId)+':comment',value.requestId);
-   const inserted=await tx.insert(comments).values({id:recordId,workspaceId:wid,feedbackId:post.id,authorUserId:who.user?.id??null,guestName:who.user?null:'Anonymous',parentCommentId:value.parentCommentId??null,body:value.body||'Image attachment'}).onConflictDoNothing().returning({id:comments.id});
+   const inserted=await tx.insert(comments).values({id:recordId,workspaceId:wid,feedbackId:post.id,authorUserId:who.user?.id??null,guestActorId:who.user?null:who.guestId??null,guestName:who.user?null:'Anonymous',parentCommentId:value.parentCommentId??null,body:value.body||'Image attachment'}).onConflictDoNothing().returning({id:comments.id});
    if(!inserted.length&&recordId){const [previous]=await tx.select().from(comments).where(and(eq(comments.id,recordId),eq(comments.feedbackId,post.id),eq(comments.workspaceId,wid),isNull(comments.deletedAt))).limit(1);if(!previous||previous.body!==(value.body||'Image attachment')||previous.parentCommentId!==(value.parentCommentId??null))throw new ServiceError('conflict','This comment changed. Edit the draft and try again.');}
    const commentId=inserted[0]?.id??recordId;if(commentId)await linkAttachments(tx,wid,who,value.images,{commentId},inserted.length>0);
     if(inserted.length&&commentId){commented=true;commentSource=value.source??'board';await publishActivity(tx,{type:'feedback_comment',workspaceId:wid,feedbackId:post.id,actorId:who.user?.id,eventId:commentId,commentId,parentCommentId:value.parentCommentId});}

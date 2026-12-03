@@ -323,6 +323,62 @@
       "when": 1795608665999,
       "tag": "0045_fantastic_morlun",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796131640505,
+      "tag": "0046_lens_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796209406919,
+      "tag": "0047_pulse_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796210768485,
+      "tag": "0048_pulse_duplicate_hints",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796222485426,
+      "tag": "0049_strong_bloodscream",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796223287252,
+      "tag": "0050_sharp_bloodstorm",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796224235237,
+      "tag": "0051_pulse_digest_delivery",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796225145171,
+      "tag": "0052_pulse_embeddings",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796226285756,
+      "tag": "0053_pulse_digest_delivery_attempts",
+      "breakpoints": true
     }
   ]
 }

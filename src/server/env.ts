@@ -11,6 +11,7 @@ const serverEnvSchema = z.object({
   AI_BASE_URL: z.url().optional(),
   AI_API_KEY: z.string().optional(),
   AI_MODEL: z.string().optional(),
+  AI_EMBEDDING_MODEL: z.string().optional(),
   CHAT_AI_BASE_URL: z.url().optional(),
   CHAT_AI_API_KEY: z.string().optional(),
   CHAT_AI_MODEL: z.string().optional(),

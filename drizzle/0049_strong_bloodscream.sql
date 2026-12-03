@@ -1,0 +1,1 @@
+ALTER TABLE "lens_reports" ADD COLUMN "screenshot_key" text;

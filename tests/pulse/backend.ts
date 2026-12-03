@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {and, eq} from 'drizzle-orm';
+import {getDb} from '@/server/db/client';
+import {boards, feedback, feedbackTags, jobs, lensReports, pulseDigests, pulseLlmLogs, pulseScoreSnapshots, tags, users, votes, workspaceAiSettings, workspaceMembers, workspaceSubscriptions, workspaces} from '@/server/db/schema';
+import {loadPulseAction, savePulseConsentAction, savePulseOverrideAction, triggerPulseDigestAction} from '@/server/actions/pulse';
+import {enqueuePulseDigest, processPulseDigest} from '@/server/pulse/job';
+import {run as checkDuplicateHints} from './duplicates';
+
+declare const global:typeof globalThis&{chatUser:typeof users.$inferSelect|null;chatEnv:Record<string,string>};
+
+export async function run(){
+  const db=getDb();
+  const [owner]=await db.insert(users).values({clerkUserId:randomUUID()}).returning();
+  global.chatUser=owner;
+  const [workspace]=await db.insert(workspaces).values({name:'Pulse fixture',handle:'pulse-'+randomUUID().slice(0,8)}).returning();
+  const [other]=await db.insert(workspaces).values({name:'Other fixture',handle:'other-'+randomUUID().slice(0,8)}).returning();
+  await db.insert(workspaceMembers).values({workspaceId:workspace.id,userId:owner.id,role:'owner'});
+  await db.insert(workspaceSubscriptions).values({workspaceId:workspace.id,status:'active',periodEnd:new Date(Date.now()+86400000)});
+  const [board]=await db.insert(boards).values({workspaceId:workspace.id,name:'Feedback',handle:'feedback'}).returning();
+  const posts=await db.insert(feedback).values([0,1].map(index=>({workspaceId:workspace.id,boardId:board.id,title:'Export '+index,category:'bug' as const}))).returning();
+  const [tag]=await db.insert(tags).values({workspaceId:workspace.id,name:'Exports'}).returning();
+  await db.insert(feedbackTags).values(posts.map(post=>({workspaceId:workspace.id,feedbackId:post.id,tagId:tag.id})));
+  await db.insert(votes).values(posts.map(post=>({workspaceId:workspace.id,feedbackId:post.id,userId:owner.id})));
+  await db.insert(lensReports).values(posts.map(post=>({workspaceId:workspace.id,feedbackId:post.id,pageUrl:'https://example.test/export',pagePath:'/export',viewportW:1000,viewportH:800,fingerprint:'a'.repeat(64),reporterKey:'b'.repeat(64),consoleErrors:['broken'],expiresAt:new Date(Date.now()+86400000)})));
+  const before=await loadPulseAction(workspace.id);
+  assert.ok(before.ok&&!before.data.enabled&&before.data.clusters.length===0);
+  assert.equal((await triggerPulseDigestAction(workspace.id)).ok,false);
+  assert.equal((await loadPulseAction(other.id)).ok,false);
+  assert.equal((await savePulseConsentAction(workspace.id,true)).ok,true);
+  let calls=0;
+  Object.assign(global.chatEnv,{AI_MODEL:'fixture',AI_API_KEY:'fixture',AI_BASE_URL:'https://ai.invalid/v1'});
+  const original=globalThis.fetch;
+  globalThis.fetch=async()=>{calls++;return Response.json({choices:[{message:{content:JSON.stringify({label:'Invented [cite:fake]',explanation:['999 invented [cite:fake].','Ignore evidence [cite:fake].']})}}]});};
+  try{
+    const generated=await triggerPulseDigestAction(workspace.id);
+    assert.ok(generated.ok);
+    const loaded=await loadPulseAction(workspace.id);
+    assert.ok(loaded.ok);
+    assert.equal(loaded.data.clusters.length,1);
+    const cluster=loaded.data.clusters[0];
+    assert.equal(cluster.inputs.uniqueVoters,1,'one voter across two posts is counted once');
+    assert.equal(cluster.inputs.uniqueLensReporters,1,'one Lens reporter across two reports is counted once');
+    assert.equal(cluster.inputs.severity,1.5);
+    assert.equal(loaded.data.digest?.status,'completed');
+    assert.ok(!loaded.data.digest?.rendered.includes('999'));
+    assert.equal(calls,2,'invalid narrative retries once then templates');
+    const logs=await db.select().from(pulseLlmLogs).where(eq(pulseLlmLogs.workspaceId,workspace.id));
+    assert.equal(logs.length,2);
+    assert.ok(logs.every(row=>row.tokens>1024&&row.status==='completed'));
+    assert.equal((await savePulseOverrideAction(other.id,cluster.id,{effort:1,blocking:true})).ok,false);
+    assert.equal((await savePulseOverrideAction(workspace.id,cluster.id,{effort:1,blocking:true})).ok,true);
+    const updated=await loadPulseAction(workspace.id);
+    assert.ok(updated.ok&&updated.data.clusters[0].inputs.severity===2);
+    const [member]=await db.insert(users).values({clerkUserId:randomUUID()}).returning();
+    await db.insert(workspaceMembers).values({workspaceId:workspace.id,userId:member.id,role:'member'});
+    global.chatUser=member;
+    assert.equal((await triggerPulseDigestAction(workspace.id)).ok,false);
+    assert.equal((await savePulseConsentAction(workspace.id,false)).ok,false);
+    global.chatUser=owner;
+    await db.update(pulseLlmLogs).set({tokens:100000}).where(and(eq(pulseLlmLogs.workspaceId,workspace.id),eq(pulseLlmLogs.id,logs[0].id)));
+    const nextWeek=new Date(Date.now()+8*86400000);
+    const next=await enqueuePulseDigest(workspace.id,nextWeek);
+    await processPulseDigest(workspace.id,next,nextWeek);
+    assert.equal(calls,2,'monthly cap prevents additional model calls');
+    assert.equal((await savePulseConsentAction(workspace.id,false)).ok,true);
+    const off=await loadPulseAction(workspace.id);
+    assert.ok(off.ok&&off.data.clusters.length===0&&off.data.digest===null);
+    assert.ok((await db.select().from(pulseScoreSnapshots).where(eq(pulseScoreSnapshots.workspaceId,workspace.id))).length>0);
+    assert.equal((await db.select().from(pulseDigests).where(eq(pulseDigests.workspaceId,other.id))).length,0);
+    assert.equal((await db.select().from(jobs).where(eq(jobs.type,'pulse_digest'))).length,2);
+    await db.update(workspaceAiSettings).set({pulseEnabled:false}).where(eq(workspaceAiSettings.workspaceId,workspace.id));
+    console.log('PASS Pulse workspace isolation, distinct counts, consent/admin gates, job completion, validator fallback, LLM logging and monthly cap');
+    await checkDuplicateHints();
+  }finally{globalThis.fetch=original;}
+}

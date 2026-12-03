@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {and,eq,sql} from 'drizzle-orm';
+import {getDb} from '@/server/db/client';
+import {boards,feedback,pulseDuplicateHints,workspaceAiSettings,workspaces} from '@/server/db/schema';
+import {readValidPulseDuplicateHints,replacePulseDuplicateHints} from '@/server/pulse/duplicate-hints';
+
+export async function run(){
+ const db=getDb();
+ const [workspace]=await db.insert(workspaces).values({name:'Duplicate hints',handle:'hints-'+randomUUID().slice(0,8)}).returning();
+ const [board]=await db.insert(boards).values({workspaceId:workspace.id,name:'Feedback',handle:'feedback'}).returning();
+ await db.insert(workspaceAiSettings).values({workspaceId:workspace.id,pulseEnabled:true});
+ const posts=await db.insert(feedback).values([0,1,2].map(index=>({workspaceId:workspace.id,boardId:board.id,title:'Request '+index}))).returning();
+ const snapshots=()=>db.select({id:feedback.id,updatedAt:sql<string>`${feedback.updatedAt}::text`}).from(feedback).where(eq(feedback.workspaceId,workspace.id)).orderBy(feedback.title);
+ const [source,a,b]=await snapshots();
+ await replacePulseDuplicateHints(workspace.id,source,[source,a,b,a]);
+ assert.equal((await readValidPulseDuplicateHints(db,workspace.id)).length,2,'microsecond snapshots are valid and self/duplicate links excluded');
+ assert.equal((await readValidPulseDuplicateHints(db,randomUUID())).length,0,'reads remain workspace scoped');
+ await db.update(feedback).set({deletedAt:new Date()}).where(eq(feedback.id,a.id));
+ assert.equal((await readValidPulseDuplicateHints(db,workspace.id)).length,1,'deleted target is excluded');
+ await db.update(feedback).set({deletedAt:null,mergedIntoId:b.id}).where(eq(feedback.id,a.id));
+ assert.equal((await readValidPulseDuplicateHints(db,workspace.id)).length,1,'merged target is excluded');
+ await db.update(feedback).set({mergedIntoId:null}).where(eq(feedback.id,a.id));
+ await db.update(workspaceAiSettings).set({pulseEnabled:false}).where(eq(workspaceAiSettings.workspaceId,workspace.id));
+ await replacePulseDuplicateHints(workspace.id,source,[]);
+ assert.equal((await readValidPulseDuplicateHints(db,workspace.id)).length,2,'opted-out workspace cannot replace hints');
+ await db.update(workspaceAiSettings).set({pulseEnabled:true}).where(eq(workspaceAiSettings.workspaceId,workspace.id));
+ await replacePulseDuplicateHints(workspace.id,source,[b]);
+ assert.deepEqual(await readValidPulseDuplicateHints(db,workspace.id),[{sourceFeedbackId:source.id,targetFeedbackId:b.id}]);
+ await db.update(feedback).set({updatedAt:sql`now() + interval '1 second'`}).where(eq(feedback.id,b.id));
+ assert.equal((await readValidPulseDuplicateHints(db,workspace.id)).length,0,'edited target invalidates hint');
+ await replacePulseDuplicateHints(workspace.id,source,[a,b]);
+ assert.equal((await readValidPulseDuplicateHints(db,workspace.id)).length,1,'stale target version cannot be persisted');
+ await db.update(feedback).set({updatedAt:sql`now() + interval '2 seconds'`}).where(eq(feedback.id,source.id));
+ await replacePulseDuplicateHints(workspace.id,source,[b]);
+ assert.equal((await readValidPulseDuplicateHints(db,workspace.id)).length,0,'edited source invalidates hint and stale model run cannot replace it');
+ assert.equal((await db.select().from(pulseDuplicateHints).where(and(eq(pulseDuplicateHints.workspaceId,workspace.id),eq(pulseDuplicateHints.sourceFeedbackId,source.id)))).length,1);
+ await db.delete(workspaces).where(eq(workspaces.id,workspace.id));
+ assert.equal(posts.length,3);
+ console.log('PASS Pulse duplicate hint source anchoring, atomic replacement, exact versions and edit invalidation');
+}

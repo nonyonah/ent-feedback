@@ -1,0 +1,1 @@
+ALTER TABLE "pulse_digest" ADD COLUMN "delivered_at" timestamp with time zone;

@@ -4,6 +4,7 @@ import {z} from 'zod';
 import {getDb} from '@/server/db/client';
 import {jobs,workspaces,workspaceWeeklySummaries} from '@/server/db/schema';
 import {generateWeeklySummary,mondayUtc} from './weekly-summary';
+import {enqueuePulseDigest,processPendingPulseDigests,processPulseDigest,pulseAllowed} from '@/server/pulse/job';
 
 const type='ai_weekly_summary';
 const payload=z.object({workspaceId:z.uuid(),weekStart:z.iso.datetime()}).strict();
@@ -19,7 +20,7 @@ export async function processWeeklySummaries(){
   if(!next)return [];
   return tx.update(jobs).set({status:'running',attempts:next.attempts+1,lockedAt:now,updatedAt:now}).where(eq(jobs.id,next.id)).returning();
  });
- if(!job)return {configured:true,processed:0};
+ if(!job)return {configured:true,processed:(await processPendingPulseDigests(1)).processed};
  const lease=and(eq(jobs.id,job.id),eq(jobs.status,'running'),eq(jobs.attempts,job.attempts),eq(jobs.lockedAt,now));
  try{
   const p=payload.parse(job.payload),end=new Date(p.weekStart),start=new Date(end.getTime()-7*86400000);
@@ -30,6 +31,14 @@ export async function processWeeklySummaries(){
    if(workspace)await tx.insert(workspaceWeeklySummaries).values({workspaceId:p.workspaceId,weekStart:end,source:'metrics',...summary}).onConflictDoUpdate({target:[workspaceWeeklySummaries.workspaceId,workspaceWeeklySummaries.weekStart],set:{...summary,source:'metrics'}});
    await tx.update(jobs).set({status:'succeeded',lockedAt:null,lastError:null,updatedAt:new Date()}).where(lease);
   });
+  // A workspace with Pulse on gets the deeper digest for the same week; the summary above stands on its own.
+  try{await processPendingPulseDigests(1);}catch{}
+  try{
+   if(await pulseAllowed(p.workspaceId)){
+    const digestId=await enqueuePulseDigest(p.workspaceId,now,end);
+    await processPulseDigest(p.workspaceId,digestId,now,end);
+   }
+  }catch(error){console.error('Pulse digest could not follow the weekly summary',{workspaceId:p.workspaceId,message:error instanceof Error?error.message.slice(0,120):'unknown'});}
  }catch{
   const failed=job.attempts>=job.maxAttempts;
   await db.update(jobs).set({status:failed?'failed':'pending',lockedAt:null,lastError:'Weekly summary could not be generated',runAt:new Date(Date.now()+Math.min(3600,30*2**(job.attempts-1))*1000),updatedAt:new Date()}).where(lease);

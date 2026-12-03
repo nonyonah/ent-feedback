@@ -1,7 +1,7 @@
 import 'server-only';
 import {and,desc,eq,inArray,isNull,sql} from 'drizzle-orm';
 import {getDb} from '@/server/db/client';
-import {changelogEntries,comments,feedback,mcpDraftProposals,mcpReplyProposals,users,workspaceMembers,workspaces} from '@/server/db/schema';
+import {changelogEntries,comments,feedback,lensReports,mcpDraftProposals,mcpReplyProposals,users,workspaceMembers,workspaces} from '@/server/db/schema';
 import {requireWorkspaceRole} from '@/server/services/access';
 import {consumeRateLimit} from '@/server/rate-limit';
 import {generateWeeklySummary} from '@/server/ai/weekly-summary';
@@ -28,7 +28,8 @@ export async function mcpFeedbackDetail(clerkId:string,workspaceId:string,feedba
  const [post]=await db.select({id:feedback.id,title:feedback.title,body:sql<string>`left(${feedback.body},3000)`,status:feedback.status,category:feedback.category,votes:displayedVotes}).from(feedback).where(and(eq(feedback.id,feedbackId),eq(feedback.workspaceId,workspaceId),isNull(feedback.deletedAt),isNull(feedback.mergedIntoId))).limit(1);
  if(!post)throw Error('Feedback is unavailable.');
  const replies=await db.select({id:comments.id,body:sql<string>`left(${comments.body},3000)`,createdAt:comments.createdAt}).from(comments).where(and(eq(comments.workspaceId,workspaceId),eq(comments.feedbackId,feedbackId),isNull(comments.deletedAt))).orderBy(desc(comments.createdAt),desc(comments.id)).limit(40);
- return {...post,comments:replies};
+ const [lens]=await db.select({pagePath:lensReports.pagePath,selector:lensReports.selector,elementText:lensReports.elementText,release:lensReports.release,viewportW:lensReports.viewportW,viewportH:lensReports.viewportH,consoleErrors:lensReports.consoleErrors,networkFailures:lensReports.networkFailures,consentTechnical:lensReports.consentTechnical,capturedAt:lensReports.createdAt}).from(lensReports).where(and(eq(lensReports.workspaceId,workspaceId),eq(lensReports.feedbackId,feedbackId))).limit(1);
+ return {...post,comments:replies,lens:lens&&lens.consentTechnical?lens:null};
 }
 export async function mcpProposeChangelogDraft(clerkId:string,workspaceId:string,input:{title:string;body:string;feedbackIds:string[]}){
  const userId=await authorize(clerkId,workspaceId,'admin'),db=getDb(),ids=[...new Set(input.feedbackIds)];await consumeRateLimit('mcp:proposal:'+workspaceId+':'+userId,20,3600);

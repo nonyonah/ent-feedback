@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lens test page</title>
+    <style>
+      body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: #18181b; background: #fafafa; }
+      main { max-width: 640px; margin: 0 auto; padding: 48px 20px 120px; }
+      h1 { font-size: 22px; letter-spacing: -0.4px; }
+      button { height: 38px; padding: 0 16px; border-radius: 999px; border: 1px solid #d4d4d8; background: #fff; font: inherit; cursor: pointer; }
+      button.primary { background: #18181b; border-color: #18181b; color: #fff; }
+      .card { margin-top: 20px; padding: 16px; border: 1px solid #e4e4e7; border-radius: 12px; background: #fff; }
+      .masked { background: #fef3c7; padding: 8px 10px; border-radius: 8px; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Lens test page</h1>
+      <p>This page always logs a console error and always fails one request, so a capture has something to record. Open the widget, choose <b>Report a visual bug</b>, then click the broken button.</p>
+      <div class="card">
+        <p><strong>Checkout</strong></p>
+        <p id="total">Total&nbsp;—&nbsp;$42.00</p>
+        <div class="masked" data-ent-mask>Card ending 4242 · this element is masked and must never appear in a screenshot</div>
+        <p><button class="primary" id="pay" type="button">Pay now</button></p>
+      </div>
+      <div class="card">
+        <p>Masked selector used by the workspace setting: <code>[data-private]</code></p>
+        <p data-private>Private account email: person@example.com</p>
+      </div>
+    </main>
+    <script>
+      console.error('Lens test: simulated TypeError in pay handler');
+      fetch('/api/lens-test-missing-endpoint?token=topsecret').catch(() => {});
+      document.getElementById('pay').addEventListener('click', () => {
+        console.error('Lens test: pay handler failed again');
+      });
+      const project = new URLSearchParams(location.search).get('project');
+      if (!project) {
+        console.warn('Add ?project=<workspace-handle> to load the widget.');
+      } else {
+        const script = document.createElement('script');
+        script.src = '/widget.js';
+        script.dataset.project = project;
+        script.dataset.lens = 'on';
+        script.dataset.release = 'lens-test';
+        document.head.append(script);
+      }
+    </script>
+  </body>
+</html>

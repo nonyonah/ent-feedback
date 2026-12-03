@@ -5,6 +5,8 @@
   const origin = new URL(script.src).origin;
   const project = script.dataset.project || "ent";
   const surface = script.dataset.surface === "board" ? "board" : "widget";
+  const lensEnabled = script.dataset.lens === "on";
+  const lensRelease = (script.dataset.release || "").slice(0, 64);
   const visitorKey = "ent-analytics-visitor:" + project;
   function randomVisitorId() {
     if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID().replace(/-/g, "");
@@ -140,6 +142,38 @@
       activeAnimation = null;
     };
   }
+  // Lens: the host page picks the broken element and captures it; the iframe
+  // only ever receives the result. Nothing is read until the visitor asks.
+  let lensState = "idle";
+  function postToFrame(message) { if (frame.contentWindow) frame.contentWindow.postMessage(message, origin); }
+  function stopLens(reason) { lensState = "idle"; setOpen(true, true); postToFrame({type:"ent:lens-cancelled",reason:reason}); }
+  function loadLens() {
+    if (window.__entLens || document.querySelector("script[data-ent-lens]")) return;
+    const tag = document.createElement("script");
+    tag.src = origin + "/lens.js";
+    tag.async = true;
+    tag.setAttribute("data-ent-lens", "");
+    document.head.append(tag);
+  }
+  function startLens(request) {
+    if (!lensEnabled) return stopLens("unavailable");
+    if (lensState === "picking") return;
+    lensState = "picking";
+    setOpen(false, true, false);
+    loadLens();
+    let attempts = 0;
+    (function begin() {
+      const api = window.__entLens;
+      if (!api) { if (attempts++ < 50) { setTimeout(begin, 60); return; } return stopLens("unavailable"); }
+      const masks = Array.isArray(request && request.maskSelectors) ? request.maskSelectors.filter(item => typeof item === "string").slice(0, 50) : [];
+      api.start({
+        release: typeof request?.release === "string" ? request.release.slice(0, 64) : lensRelease,
+        maskSelectors: masks,
+        onCaptured: capture => { lensState = "idle"; setOpen(true, true); postToFrame(Object.assign({type:"ent:lens-captured"}, capture)); },
+        onCancel: () => stopLens()
+      });
+    })();
+  }
   button.addEventListener("click", event => {if(!open)publicEvent("widget_opened");setOpen(!open, event.detail === 0);});
   button.addEventListener("keydown", event => { if (event.key === "Escape") setOpen(false, true); });
   window.addEventListener("message", event => {
@@ -147,6 +181,7 @@
     if (event.data.type === "ent:ready") frame.contentWindow.postMessage({type:"ent:visibility",open:open,visitorId:visitorId,analyticsConsent:analyticsConsent},new URL(frame.src).origin);
     if (event.data.type === "ent:analytics-event" && ["roadmap_viewed","feedback_submitted","vote_cast","comment_submitted","chat_started","chat_escalated"].includes(event.data.event)) publicEvent(event.data.event,event.data.board);
     if (event.data.type === "ent:close") setOpen(false, event.data.inputModality === "keyboard");
+    if (event.data.type === "ent:lens-start") startLens(event.data);
     if (event.data.type === "ent:appearance" && /^#[0-9a-f]{6}$/i.test(event.data.accent)) {
       followSystem();
       frame.style.background = button.style.background;

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, lt } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
-import { attachments, rateLimits } from "@/server/db/schema";
+import { attachments, lensReports, rateLimits } from "@/server/db/schema";
 import { deleteImage } from "@/server/storage";
 import { getServerEnv } from "@/server/env";
 
@@ -37,6 +37,45 @@ export async function cleanExpiredAttachments(limit = 10) {
       counts.failed++;
     }
     if (counts.failed) break;
+  }
+  const lens = await cleanExpiredLensReports(1);
+  counts.deleted += lens.deleted;
+  counts.failed += lens.failed;
+  return counts;
+}
+
+/**
+ * A Lens report past its retention window takes the screenshot it captured with
+ * it, and nothing else. The request, its conversation and any other capture that
+ * merged into it keep their own lifetimes. A failed storage delete keeps the
+ * report for the next run so no object is ever orphaned.
+ */
+export async function cleanExpiredLensReports(limit = 1) {
+  const db = getDb();
+  const counts = { deleted: 0, failed: 0 };
+  for (let i = 0; i < Math.min(10, Math.max(1, limit)); i++) {
+    const claimed = await db.transaction(async tx => {
+      const [row] = await tx.select({ id: lensReports.id, feedbackId: lensReports.feedbackId, workspaceId: lensReports.workspaceId, screenshotKey: lensReports.screenshotKey })
+        .from(lensReports).where(lt(lensReports.expiresAt, new Date()))
+        .orderBy(asc(lensReports.expiresAt), asc(lensReports.id)).limit(1).for("update", { skipLocked: true });
+      return row ?? null;
+    });
+    if (!claimed) break;
+    if (claimed.screenshotKey) {
+      try {
+        await deleteImage(claimed.screenshotKey);
+      } catch {
+        counts.failed++;
+        break;
+      }
+      // Only the object this report captured expires with it. A merge can move
+      // another capture's screenshot onto the same request, and that one keeps
+      // its own retention window.
+      // The key is unique to the capture, and a merge can move its row onto another request.
+      await db.delete(attachments).where(and(eq(attachments.workspaceId, claimed.workspaceId), eq(attachments.storageKey, claimed.screenshotKey)));
+    }
+    await db.delete(lensReports).where(eq(lensReports.id, claimed.id));
+    counts.deleted++;
   }
   return counts;
 }

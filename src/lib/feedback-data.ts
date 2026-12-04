@@ -32,6 +32,7 @@ export type FeedbackItemData = {
   votes: number;
   voted: boolean;
   status: FeedbackStatus;
+  archived?: boolean;
   author: string;
   avatarUrl?: string;
   initials: string;

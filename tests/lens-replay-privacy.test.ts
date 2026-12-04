@@ -36,6 +36,14 @@ test('the stored gzip bytes never contain the privacy canaries after decompressi
   assert.equal(result.recorderVersion,'2.2.2');assert.equal(result.maskingProfile,'lens-redacted-v2');assert.equal(result.durationMs,5);
 });
 
+test('style allowlist keeps oklch theme colours but nothing that reaches the network',()=>{
+  assert.equal(safeReplayStyle('color:oklch(0.21 0.01 250);background-color:oklab(0.62 0.1 260 / 40%);border-color:color-mix(in oklab, oklch(0.62 0.19 259.8) 40%, white)'),'color:oklch(0.21 0.01 250);background-color:oklab(0.62 0.1 260 / 40%);border-color:color-mix(in oklab, oklch(0.62 0.19 259.8) 40%, white)');
+  assert.equal(safeReplayStyle('color:color(srgb 0.1 0.2 0.3);border-color:lab(52% 40 59)'),'color:color(srgb 0.1 0.2 0.3);border-color:lab(52% 40 59)');
+  assert.equal(safeReplayStyle('background-image:url(https://example.test/x.png)'),'');
+  assert.equal(safeReplayStyle('background-color:oklch(0.5 0.1 20);background-image:url(secret)'),'background-color:oklch(0.5 0.1 20)');
+  assert.equal(safeReplayStyle('font-family:url(secret)'),'');
+});
+
 test('style allowlist keeps geometry but rejects URL, custom property and string channels',()=>{
   assert.equal(safeReplayStyle('width:120px;display:flex;gap:4px;background-image:url(secret);--token:secret;font-family:secret;content:"secret"'),'width:120px;display:flex;gap:4px');
   assert.equal(safeReplayStyle('transform:matrix(1,0,0,1,12,0)'), 'transform:matrix(1,0,0,1,12,0)');

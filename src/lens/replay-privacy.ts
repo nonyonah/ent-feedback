@@ -4,7 +4,7 @@ export const replayRawLimit=4*1024*1024;
 export const replayCompressedLimit=2000000;
 export type ReplayEvent={type:number;timestamp:number;data?:Record<string,unknown>};
 const tags=new Set('html head body div span p main section article header footer nav aside h1 h2 h3 h4 h5 h6 ul ol li table thead tbody tr td th button label input textarea select option form a b i strong em small br hr pre code details summary'.split(' '));
-const properties=new Set('display position width height min-width min-height max-width max-height top left right bottom margin margin-top margin-right margin-bottom margin-left padding padding-top padding-right padding-bottom padding-left gap row-gap column-gap flex-direction flex-wrap flex-grow flex-shrink flex-basis align-items justify-content box-sizing overflow overflow-x overflow-y font-size font-weight line-height letter-spacing color background-color border-width border-color border-style border-radius opacity text-align transform'.split(' '));
+const properties=new Set('display position width height min-width min-height max-width max-height top left right bottom margin margin-top margin-right margin-bottom margin-left padding padding-top padding-right padding-bottom padding-left gap row-gap column-gap flex-direction flex-wrap flex-grow flex-shrink flex-basis align-items align-self justify-content box-sizing overflow overflow-x overflow-y font-size font-weight line-height letter-spacing text-align text-decoration-line color background-color border-width border-color border-style border-radius opacity transform'.split(' '));
 const keywords=new Set('auto none block inline inline-block flex inline-flex grid inline-grid contents relative absolute fixed sticky static border-box content-box hidden visible scroll clip center start end left right space-between space-around space-evenly stretch column row row-reverse column-reverse wrap nowrap normal bold solid dashed dotted transparent inherit initial unset'.split(' '));
 const number=(value:unknown,min=-10000000,max=1000000000000000)=>{if(typeof value!=='number'||!Number.isFinite(value)||value<min||value>max)throw Error('Invalid replay number');return value;};
 const object=(value:unknown):Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid replay object');return value as Record<string,unknown>;};
@@ -14,12 +14,17 @@ const credential=/([\w-]*(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|pa
 /** Page text stays readable; only the value behind a credential key becomes asterisks. */
 const masked=(value:unknown)=>typeof value==='string'?value.slice(0,10000).replace(bearer,'Bearer ********').replace(credential,(_match:string,prefix:string)=>prefix+'********'):'';
 
+/** Design tokens live in oklch, so a colour allowlist that only knows rgb drops every theme colour. */
+function safeColour(value:string){
+  if(!/^(?:oklch|oklab|lch|lab|hwb|rgba?|color|color-mix)\(/i.test(value))return false;
+  return /^[a-z0-9.,%\/+\-\s()]*$/i.test(value)&&!/url\(/i.test(value);
+}
 export function safeReplayStyle(value:unknown){
   if(typeof value!=='string'||value.length>10000)return '';
   return value.split(';').flatMap(declaration=>{
     const colon=declaration.indexOf(':'),key=declaration.slice(0,colon).trim().toLowerCase(),content=declaration.slice(colon+1).trim().toLowerCase();
     if(colon<0||!properties.has(key)||content.length>200)return [];
-    const safe=keywords.has(content)||/^-?[\d.]+(?:px|em|rem|%|vh|vw|fr)?(?:\s+-?[\d.]+(?:px|em|rem|%|vh|vw|fr)?){0,3}$/.test(content)||/^#[a-f0-9]{3,8}$/.test(content)||/^(?:rgba?|matrix|matrix3d)\([\d.,\s%-]+\)$/.test(content);
+    const safe=keywords.has(content)||/^-?[\d.]+(?:px|em|rem|%|vh|vw|fr)?(?:\s+-?[\d.]+(?:px|em|rem|%|vh|vw|fr)?){0,3}$/.test(content)||/^#[a-f0-9]{3,8}$/.test(content)||/^(?:rgba?|matrix|matrix3d)\([\d.,\s%-]+\)$/.test(content)||safeColour(content);
     return safe?[key+':'+content]:[];
   }).join(';');
 }

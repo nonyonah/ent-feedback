@@ -13,8 +13,8 @@ import type { FeedbackItemData } from "@/lib/feedback-data";
 
 /**
  * One request in the list. The row carries the hover surface itself, and the
- * actions lead it from the top-left corner, so the list reads as a column of
- * requests with each menu where the eye starts rather than out in a gutter.
+ * actions sit in its top-right corner, inside the shape rather than out in a
+ * gutter of their own.
  */
 export function FeedbackRequestRow({ item, selected, onOpen }: { item: FeedbackItemData; selected: boolean; onOpen: () => void }) {
   return (
@@ -22,7 +22,6 @@ export function FeedbackRequestRow({ item, selected, onOpen }: { item: FeedbackI
       data-selected={selected}
       className="group flex min-h-16 min-w-0 items-start gap-1 rounded-xl p-1 transition-colors duration-150 ease-out hover:bg-control-quiet/70 has-[[aria-expanded=true]]:bg-control-quiet data-[selected=true]:bg-control-quiet lg:min-h-14"
     >
-      <FeedbackRowMenu item={item} />
       <button
         type="button"
         aria-pressed={selected}
@@ -62,6 +61,7 @@ export function FeedbackRequestRow({ item, selected, onOpen }: { item: FeedbackI
           <span className="min-w-7 text-right text-[13px] text-muted-foreground">{item.createdAt}</span>
         </span>
       </button>
+      <FeedbackRowMenu item={item} />
     </li>
   );
 }

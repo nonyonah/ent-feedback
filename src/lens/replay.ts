@@ -9,7 +9,7 @@ function styleNodes(event:Record<string,unknown>){
   let count=0;
   function visit(node:Record<string,unknown>,depth=0){
     if(++count>10000||depth>100){buffer.unavailable=true;buffer.reason='dom-limit';stop();throw new RangeError('Replay DOM limit');}
-    if(node.type===2){const original=record.mirror.getNode(node.id as number);if(original instanceof Element){const style=getComputedStyle(original);node.attributes={...node.attributes as object,style:['display','position','width','height','padding','margin','gap','flex-direction','align-items','justify-content','box-sizing','font-size','line-height','color','background-color','border-width','border-color','border-style','border-radius','transform'].map(key=>key+':'+style.getPropertyValue(key)).join(';')};}}
+    if(node.type===2){const original=record.mirror.getNode(node.id as number);if(original instanceof Element){const style=getComputedStyle(original);node.attributes={...node.attributes as object,style:['display','position','width','height','padding','margin','gap','flex-direction','align-items','justify-content','box-sizing','font-size','font-family','line-height','letter-spacing','text-align','text-transform','color','background-color','background-image','border-width','border-color','border-style','border-radius','box-shadow','opacity','transform'].map(key=>key+':'+style.getPropertyValue(key)).join(';')};}}
     for(const child of (node.childNodes??[]) as Record<string,unknown>[])visit(child,depth+1);
   }
   const data=event.data as Record<string,unknown>|undefined;

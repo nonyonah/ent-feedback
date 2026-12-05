@@ -44,9 +44,17 @@ test('style allowlist keeps oklch theme colours but nothing that reaches the net
   assert.equal(safeReplayStyle('font-family:url(secret)'),'');
 });
 
-test('style allowlist keeps geometry but rejects URL, custom property and string channels',()=>{
-  assert.equal(safeReplayStyle('width:120px;display:flex;gap:4px;background-image:url(secret);--token:secret;font-family:secret;content:"secret"'),'width:120px;display:flex;gap:4px');
+test('style allowlist keeps geometry but rejects URL, custom property and declaration breaks',()=>{
+  assert.equal(safeReplayStyle('width:120px;display:flex;gap:4px;background-image:url(secret);--token:secret;content:"secret"'),'width:120px;display:flex;gap:4px');
   assert.equal(safeReplayStyle('transform:matrix(1,0,0,1,12,0)'), 'transform:matrix(1,0,0,1,12,0)');
+  assert.equal(safeReplayStyle('background-image:linear-gradient(in oklab, #fff 0%, rgba(0,0,0,0) 100%)'),'background-image:linear-gradient(in oklab, #fff 0%, rgba(0,0,0,0) 100%)');
+  assert.equal(safeReplayStyle('box-shadow:rgba(0, 0, 0, 0.1) 0px 1px 2px 0px'),'box-shadow:rgba(0, 0, 0, 0.1) 0px 1px 2px 0px');
+  // Values are normalised to lower case on the way in; font names are case-insensitive.
+  assert.equal(safeReplayStyle("font-family:Inter, 'Helvetica Neue', system-ui, sans-serif"),"font-family:inter, 'helvetica neue', system-ui, sans-serif");
+  assert.equal(safeReplayStyle('background-image:url(https://example.test/a.png);color:oklch(0.5 0.1 20)'),'color:oklch(0.5 0.1 20)');
+  // A fragment that tries to close the declaration and open a rule is dropped whole.
+  assert.equal(safeReplayStyle('color:red;}body{background:url(secret)'),'color:red');
+  assert.equal(safeReplayStyle('color:red}'),'');
 });
 
 test('invalid gzip, oversized compressed input, decompression bombs and wrong profiles are rejected',()=>{

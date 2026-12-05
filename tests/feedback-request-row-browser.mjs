@@ -76,6 +76,7 @@ test('the request row keeps its actions inside its own surface', { timeout: 9000
       const contentBox = contentButton.getBoundingClientRect();
       return {
         rowLeft: rowBox.left,
+        rowRight: rowBox.right,
         rowTop: rowBox.top,
         rowHeight: rowBox.height,
         triggerLeft: triggerBox.left,
@@ -90,10 +91,10 @@ test('the request row keeps its actions inside its own surface', { timeout: 9000
       };
     });
 
-    const inset = geometry.triggerLeft - geometry.rowLeft;
+    const inset = geometry.rowRight - geometry.triggerRight;
     assert.ok(inset >= 4 && inset <= 8, 'the actions keep a small inset from the row edge, got ' + inset);
     assert.ok(geometry.triggerTop - geometry.rowTop <= 8, 'the actions sit at the top of the row, offset ' + (geometry.triggerTop - geometry.rowTop));
-    assert.ok(geometry.triggerRight <= geometry.contentLeft + 1, 'the actions lead the row, before its content');
+    assert.ok(geometry.triggerLeft >= geometry.contentLeft, 'the actions trail the row content');
     assert.ok(Math.abs(geometry.triggerTop - geometry.contentTop) <= 2, 'the actions line up with the first line, off by ' + (geometry.triggerTop - geometry.contentTop));
     assert.ok(geometry.triggerWidth === geometry.triggerHeight, 'the trigger is square, got ' + geometry.triggerWidth + 'x' + geometry.triggerHeight);
     assert.ok(geometry.triggerTop + geometry.triggerHeight / 2 < geometry.rowTop + geometry.rowHeight / 2, 'the actions sit in the top half of the row');

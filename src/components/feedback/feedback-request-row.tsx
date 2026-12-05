@@ -12,23 +12,23 @@ import { TrendingBadge } from "@/components/feedback/trending-badge";
 import type { FeedbackItemData } from "@/lib/feedback-data";
 
 /**
- * One request in the list. The row carries the hover surface itself, so the
- * actions sit inside the same shape as the request instead of in a gutter of
- * their own, and the menu trigger is a square centred on the row rather than a
- * bar stretched to its height.
+ * One request in the list. The row carries the hover surface itself, and the
+ * actions lead it from the top-left corner, so the list reads as a column of
+ * requests with each menu where the eye starts rather than out in a gutter.
  */
 export function FeedbackRequestRow({ item, selected, onOpen }: { item: FeedbackItemData; selected: boolean; onOpen: () => void }) {
   return (
     <li
       data-selected={selected}
-      className="group flex min-h-16 min-w-0 items-center gap-1 rounded-xl pe-1 ps-2.5 transition-colors duration-150 ease-out hover:bg-control-quiet/70 has-[[aria-expanded=true]]:bg-control-quiet data-[selected=true]:bg-control-quiet lg:min-h-14"
+      className="group flex min-h-16 min-w-0 items-start gap-1 rounded-xl p-1 transition-colors duration-150 ease-out hover:bg-control-quiet/70 has-[[aria-expanded=true]]:bg-control-quiet data-[selected=true]:bg-control-quiet lg:min-h-14"
     >
+      <FeedbackRowMenu item={item} />
       <button
         type="button"
         aria-pressed={selected}
         aria-label={"Open request: " + item.title}
         onClick={onOpen}
-        className="flex min-h-16 min-w-0 flex-1 flex-col justify-center gap-2 rounded-[10px] py-3 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:min-h-14"
+        className="flex min-h-14 min-w-0 flex-1 flex-col justify-center gap-2 rounded-[10px] px-1.5 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <span className="flex w-full items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-[13px] font-medium tracking-[-0.065px]">
@@ -62,7 +62,6 @@ export function FeedbackRequestRow({ item, selected, onOpen }: { item: FeedbackI
           <span className="min-w-7 text-right text-[13px] text-muted-foreground">{item.createdAt}</span>
         </span>
       </button>
-      <FeedbackRowMenu item={item} />
     </li>
   );
 }

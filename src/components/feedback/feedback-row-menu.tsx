@@ -22,7 +22,7 @@ export function FeedbackRowMenu({item}:{item:FeedbackItemData}){
   finally{setBusy(false);}
  }
  return <>
-  <Menu><MenuTrigger render={<Button aria-label={"Actions for "+item.title} title="Request actions" variant="ghost" size="icon-sm" disabled={busy} className="size-8 shrink-0 self-center rounded-full text-muted-foreground opacity-0 transition-[opacity,color] duration-150 ease-out group-hover:opacity-100 group-focus-within:opacity-100 hover:text-foreground focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"/>}><DotsThreeIcon className="size-5"/></MenuTrigger><MenuPopup align="end"><MenuItem onClick={()=>void toggle()} disabled={busy}><ArchiveIcon/>{item.archived?'Restore':'Archive'}</MenuItem><MenuSeparator/><MenuItem variant="destructive" onClick={()=>setConfirming(true)}><TrashIcon/>Delete</MenuItem></MenuPopup></Menu>
+  <Menu><MenuTrigger render={<Button aria-label={"Actions for "+item.title} title="Request actions" variant="ghost" size="icon-sm" disabled={busy} className="size-8 shrink-0 rounded-full text-muted-foreground opacity-0 transition-[opacity,color] duration-150 ease-out group-hover:opacity-100 group-focus-within:opacity-100 hover:text-foreground focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"/>}><DotsThreeIcon className="size-5"/></MenuTrigger><MenuPopup align="start"><MenuItem onClick={()=>void toggle()} disabled={busy}><ArchiveIcon/>{item.archived?'Restore':'Archive'}</MenuItem><MenuSeparator/><MenuItem variant="destructive" onClick={()=>setConfirming(true)}><TrashIcon/>Delete</MenuItem></MenuPopup></Menu>
   <DeleteFeedbackDialog item={confirming?item:null} onClose={()=>setConfirming(false)}/>
  </>;
 }

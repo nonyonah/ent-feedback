@@ -172,10 +172,10 @@ export function LensReport({ onDone }: { onDone: () => void }) {
               <XIcon className="size-3.5" />
             </button>}
           </div>
-          <div className="min-w-0 flex-1 py-1"><dl className="grid gap-1 text-[11px] leading-4 text-muted-foreground">
-            <div className="flex gap-1.5"><dt className="shrink-0">Page</dt><dd className="truncate">{capture.pageUrl}</dd></div>
-            <div className="flex gap-1.5"><dt className="shrink-0">Element</dt><dd className="truncate">{capture.selector}</dd></div>
-            <div className="flex gap-1.5"><dt className="shrink-0">Console</dt><dd>{capture.consoleErrors.length} · {capture.networkFailures.length} failed requests</dd></div>
+          <div className="min-w-0 flex-1 py-1"><dl className="grid min-w-0 gap-1 text-[11px] leading-4 text-muted-foreground">
+            <div className="flex min-w-0 gap-1.5"><dt className="shrink-0">Page</dt><dd className="min-w-0 flex-1 truncate">{capture.pageUrl}</dd></div>
+            <div className="flex min-w-0 gap-1.5"><dt className="shrink-0">Element</dt><dd className="min-w-0 flex-1 truncate">{capture.selector}</dd></div>
+            <div className="flex min-w-0 gap-1.5"><dt className="shrink-0">Console</dt><dd className="min-w-0 flex-1">{capture.consoleErrors.length} · {capture.networkFailures.length} failed requests</dd></div>
           </dl>
           <Button type="button" variant="ghost" size="sm" onClick={start} disabled={phase==='sending'||phase==='picking'} className="-ml-2 mt-1 h-7 px-2 text-xs">{phase==='picking'?'Click the broken part…':'Capture again'}</Button></div>
         </div>

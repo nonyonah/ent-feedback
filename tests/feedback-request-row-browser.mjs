@@ -70,25 +70,33 @@ test('the request row keeps its actions inside its own surface', { timeout: 9000
     const geometry = await page.evaluate(() => {
       const row = document.querySelector('ul[aria-label="Requests"] > li:nth-child(2)');
       const triggerButton = row.querySelector('button[aria-label^="Actions for"]');
+      const contentButton = row.querySelector('button[aria-label^="Open request"]');
       const rowBox = row.getBoundingClientRect();
       const triggerBox = triggerButton.getBoundingClientRect();
+      const contentBox = contentButton.getBoundingClientRect();
       return {
-        rowRight: rowBox.right,
+        rowLeft: rowBox.left,
+        rowTop: rowBox.top,
+        rowHeight: rowBox.height,
+        triggerLeft: triggerBox.left,
+        triggerTop: triggerBox.top,
         triggerRight: triggerBox.right,
         triggerWidth: triggerBox.width,
         triggerHeight: triggerBox.height,
-        rowCentre: rowBox.top + rowBox.height / 2,
-        triggerCentre: triggerBox.top + triggerBox.height / 2,
+        contentLeft: contentBox.left,
+        contentTop: contentBox.top,
         rowBackground: getComputedStyle(row).backgroundColor,
         opacity: Number(getComputedStyle(triggerButton).opacity),
       };
     });
 
-    assert.ok(geometry.triggerRight <= geometry.rowRight, 'the actions sit inside the row surface');
-    const inset = geometry.rowRight - geometry.triggerRight;
+    const inset = geometry.triggerLeft - geometry.rowLeft;
     assert.ok(inset >= 4 && inset <= 8, 'the actions keep a small inset from the row edge, got ' + inset);
+    assert.ok(geometry.triggerTop - geometry.rowTop <= 8, 'the actions sit at the top of the row, offset ' + (geometry.triggerTop - geometry.rowTop));
+    assert.ok(geometry.triggerRight <= geometry.contentLeft + 1, 'the actions lead the row, before its content');
+    assert.ok(Math.abs(geometry.triggerTop - geometry.contentTop) <= 2, 'the actions line up with the first line, off by ' + (geometry.triggerTop - geometry.contentTop));
     assert.ok(geometry.triggerWidth === geometry.triggerHeight, 'the trigger is square, got ' + geometry.triggerWidth + 'x' + geometry.triggerHeight);
-    assert.ok(Math.abs(geometry.triggerCentre - geometry.rowCentre) <= 1, 'the trigger is centred on the row, off by ' + (geometry.triggerCentre - geometry.rowCentre));
+    assert.ok(geometry.triggerTop + geometry.triggerHeight / 2 < geometry.rowTop + geometry.rowHeight / 2, 'the actions sit in the top half of the row');
     assert.equal(geometry.opacity, 0, 'the actions stay quiet until the row is in play');
 
     await rows.nth(1).hover();

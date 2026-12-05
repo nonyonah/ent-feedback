@@ -1,6 +1,6 @@
 import {record} from '@rrweb/record';
 import {ReplayBuffer} from './replay-buffer';
-import {maskingProfile,recorderVersion,scrubReplayEvent} from './replay-privacy';
+import {maskingProfile,recorderVersion,replayStyleProperties,scrubReplayEvent} from './replay-privacy';
 
 type Host=Window&{__entLensReplay?:{start:(masks:string[])=>void;snapshot:()=>{events:unknown[];recorderVersion:string;maskingProfile:string}|null;stop:()=>void}};
 let buffer=new ReplayBuffer(),stopRecording:(()=>void)|undefined,timer:ReturnType<typeof setInterval>|undefined,observer:MutationObserver|undefined,errors=0;
@@ -9,12 +9,12 @@ function styleNodes(event:Record<string,unknown>){
   let count=0;
   function visit(node:Record<string,unknown>,depth=0){
     if(++count>10000||depth>100){buffer.unavailable=true;buffer.reason='dom-limit';stop();throw new RangeError('Replay DOM limit');}
-    if(node.type===2){const original=record.mirror.getNode(node.id as number);if(original instanceof Element){const style=getComputedStyle(original);node.attributes={...node.attributes as object,style:['display','position','width','height','padding','margin','gap','flex-direction','align-items','justify-content','box-sizing','font-size','font-family','line-height','letter-spacing','text-align','text-transform','color','background-color','background-image','border-width','border-color','border-style','border-radius','box-shadow','opacity','transform'].map(key=>key+':'+style.getPropertyValue(key)).join(';')};}}
+    if(node.type===2){const original=record.mirror.getNode(node.id as number);if(original instanceof Element){const style=getComputedStyle(original);node.attributes={...node.attributes as object,style:replayStyleProperties.map(key=>key+':'+style.getPropertyValue(key)).join(';')};}}
     for(const child of (node.childNodes??[]) as Record<string,unknown>[])visit(child,depth+1);
   }
   const data=event.data as Record<string,unknown>|undefined;
   if(event.type===2)visit(data!.node as Record<string,unknown>);
-  if(event.type===3&&data?.source===0){const changes=['adds','removes','texts','attributes'].reduce((sum,key)=>sum+((data[key]??[]) as unknown[]).length,0);if(changes>500)throw new RangeError('Replay mutation limit');for(const added of (data.adds??[]) as {node:Record<string,unknown>}[])visit(added.node);for(const attr of (data.attributes??[]) as {id:number;attributes:Record<string,unknown>}[]){const original=record.mirror.getNode(attr.id);if(original instanceof Element){const style=getComputedStyle(original);attr.attributes.style=['display','position','width','height','color','background-color','transform'].map(key=>key+':'+style.getPropertyValue(key)).join(';');}}}
+  if(event.type===3&&data?.source===0){const changes=['adds','removes','texts','attributes'].reduce((sum,key)=>sum+((data[key]??[]) as unknown[]).length,0);if(changes>500)throw new RangeError('Replay mutation limit');for(const added of (data.adds??[]) as {node:Record<string,unknown>}[])visit(added.node);for(const attr of (data.attributes??[]) as {id:number;attributes:Record<string,unknown>}[]){const original=record.mirror.getNode(attr.id);if(original instanceof Element){const style=getComputedStyle(original);attr.attributes.style=replayStyleProperties.map(key=>key+':'+style.getPropertyValue(key)).join(';');}}}
 }
 function start(masks:string[]){
   if(stopRecording)return;

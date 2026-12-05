@@ -15,6 +15,7 @@ export function BellIcon(props:IconProps){return <svg xmlns="http://www.w3.org/2
 import BookOpenData from "@hugeicons/core-free-icons/BookOpen01Icon";
 export function DocsIcon(props:IconProps){return <HugeiconsIcon icon={BookOpenData} size={16} strokeWidth={2.25} aria-hidden="true" data-icon-library="hugeicons" {...props}/>;}
 import CameraData from "@hugeicons/core-free-icons/Camera01Icon";
+export function ArchiveIcon(props:IconProps){return <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}><rect x="2.5" y="4" width="19" height="4.5" rx="1.2"/><path d="M4.5 8.5V18a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8.5"/><path d="M9.75 13h4.5"/></svg>;}
 export function CameraIcon(props:IconProps){return <HugeiconsIcon icon={CameraData} size={16} strokeWidth={2.25} aria-hidden="true" data-icon-library="hugeicons" {...props}/>;}
 import CaretDoubleDownData from "@hugeicons/core-free-icons/ArrowDownDoubleIcon";
 export function CaretDoubleDownIcon(props:IconProps){return <HugeiconsIcon icon={CaretDoubleDownData} size={16} strokeWidth={2.25} aria-hidden="true" data-icon-library="hugeicons" {...props}/>;}

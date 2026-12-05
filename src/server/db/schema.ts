@@ -301,6 +301,7 @@ export const feedback = pgTable(
     shippedAt: timestamp("shipped_at", {withTimezone:true}),
     shippedNotifiedAt: timestamp("shipped_notified_at", {withTimezone:true}),
     mergedIntoId: uuid("merged_into_id"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps(),
   },
@@ -317,6 +318,7 @@ export const feedback = pgTable(
     index("feedback_roadmap_idx").on(table.workspaceId,table.status,table.roadmapOrder),
     check("feedback_public_note_length",sql`${table.publicNote} is null or length(${table.publicNote}) <= 140`),
     index("feedback_board_created_at_idx").on(table.boardId, table.createdAt),
+    index("feedback_archived_idx").on(table.workspaceId, table.archivedAt),
     index("feedback_board_status_created_at_idx").on(table.boardId, table.status, table.createdAt),
     index("feedback_workspace_created_at_idx").on(table.workspaceId, table.createdAt),
     index("feedback_search_idx").using(

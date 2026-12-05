@@ -25,7 +25,8 @@ type FeedbackContextValue={
  addComment:(id:string,body:string,images?:string[],parentCommentId?:string)=>Promise<void>;
  toggleCommentLike:(id:string,commentId:string)=>void;
  updateStatus:(id:string,status:FeedbackStatus)=>void;
- deleteItem:(id:string)=>void;
+ deleteItem:(id:string)=>Promise<void>;
+ archiveItem:(id:string,archived:boolean)=>Promise<void>;
  removeItems:(ids:string[])=>void;
  updateItem:(id:string,patch:Partial<FeedbackItemData>)=>void;
  updateCategory:(id:string,category:FeedbackCategory)=>Promise<void>;
@@ -138,7 +139,8 @@ export function FeedbackProvider({children}:{children:React.ReactNode}){
    updateItem:(id,patch)=>setSnapshot(previous=>({...previous,items:previous.items.map(item=>item.id===id?{...item,...patch}:item)})),
   updateCategory:async(id,category)=>{await mutate({type:'category',id,category});},
   classify:async(id,category,tagIds)=>{await mutate({type:'classification',id,category,tagIds});},
-  deleteItem:id=>report(mutate({type:'delete',id}),'Feedback wasn’t deleted'),
+  deleteItem:async id=>{await mutate({type:'delete',id});},
+  archiveItem:async(id,archived)=>{await mutate({type:'archive',id,archived});},
  };
  return <FeedbackContext.Provider value={value}>{valid&&failureMessage&&<div role={snapshot.key===key?"status":"alert"} className="flex flex-wrap items-center justify-center gap-3 border-b border-border px-4 py-3 text-sm"><span>{snapshot.key===key?"Couldn’t refresh feedback. Showing the last saved version. ":""}{failureMessage}</span><button type="button" disabled={pending} className="rounded-md underline underline-offset-4 focus-visible:outline-2" onClick={retry}>Retry loading feedback</button></div>}{children}</FeedbackContext.Provider>;
 }

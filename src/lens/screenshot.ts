@@ -17,9 +17,12 @@ export async function captureImage(maskSelectors:string[]=[]){
     const sourceWidth=Math.min(canvas.width,window.innerWidth*ratio),sourceHeight=Math.min(canvas.height,window.innerHeight*ratio);
     const left=Math.max(0,Math.min(canvas.width-sourceWidth,window.scrollX*ratio)),top=Math.max(0,Math.min(canvas.height-sourceHeight,window.scrollY*ratio));
     context.drawImage(canvas,left,top,sourceWidth,sourceHeight,0,0,width,height);
-    const data=output.toDataURL('image/webp',0.82);
+    // Browsers without a webp encoder hand back a PNG instead, which is what an
+    // iPhone does; fall back before deciding the capture failed.
+    const webp=output.toDataURL('image/webp',0.82);
+    const data=webp.startsWith('data:image/webp;')?webp:output.toDataURL('image/jpeg',0.85);
     const bytes=Math.floor((data.length-data.indexOf(',')-1)*3/4);
-    return data.startsWith('data:image/webp;')&&data.length<=lensLimits.image&&bytes<2000000?data:undefined;
+    return data.startsWith('data:image/')&&data.length<=lensLimits.image&&bytes<2000000?data:undefined;
   }catch{return undefined;}
 }
 

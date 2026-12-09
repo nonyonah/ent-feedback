@@ -84,6 +84,16 @@ export function LensReport({ onDone }: { onDone: () => void }) {
     return () => window.removeEventListener("message", handler);
   }, []);
 
+  React.useEffect(() => {
+    if (phase !== "picking") return;
+    // A host that never answers would leave the form locked on "Click the broken part".
+    const timer = setTimeout(() => {
+      setPhase("idle");
+      setError("The capture didn't finish. Try again, or send the report without a screenshot.");
+    }, 24000);
+    return () => clearTimeout(timer);
+  }, [phase]);
+
   function start() {
     if (captureConfig !== "ready") {
       setError("Visual bug reports are not available right now.");

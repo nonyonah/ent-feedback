@@ -21,7 +21,8 @@ async function screenshot(masks:string[]){
   try{
     screenshotLoader??=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=assetOrigin+'/lens-screenshot.js';script.onload=()=>resolve();script.onerror=()=>reject(Error('Screenshot unavailable'));document.head.append(script);setTimeout(()=>reject(Error('Screenshot timeout')),10000);});
     await screenshotLoader;
-    return await (window as Host).__entLensScreenshot?.(masks);
+    // A browser that never settles its render must not hold the report form open: the visitor keeps the selection and loses only the image.
+    return await Promise.race([(window as Host).__entLensScreenshot?.(masks),new Promise<undefined>(resolve=>setTimeout(()=>resolve(undefined),20000))]);
   }catch{return undefined;}
 }
 

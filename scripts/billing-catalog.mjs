@@ -6,6 +6,8 @@ const key=process.env.BACHS_API_KEY;
 if(!key||!/^sk_(sandbox|live)_/.test(key)){console.error('Add a Bachs sandbox API key as BACHS_API_KEY in .env.local.');process.exit(1);}
 const client=new Bachs({apiKey:key,timeoutMs:15000,logLevel:'off'});
 const base=client.environment==='sandbox'?'https://sandbox-api.bachs.io':'https://api.bachs.io';
+// Keep in step with billingPlan.trialDays in src/lib/billing.ts.
+const trialDays=7;
 const arg=name=>{const index=process.argv.indexOf(name);return index>=0?process.argv[index+1]:undefined;};
 try{
  if(process.argv.includes('--create-returning'))throw Error('Separate returning-subscriber products are no longer used.');
@@ -13,7 +15,7 @@ try{
   if(client.environment!=='sandbox')throw Error('Catalog setup requires sandbox mode');
   for(const interval of ['monthly','yearly']){
    const trial=true;
-   const response=await fetch(base+'/v1/products',{method:'POST',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':`ent-essentials-v1-${interval}-${trial?'trial':'returning'}`},body:JSON.stringify({name:`Ent Essentials ${interval}${trial?' · 14-day trial':''}`,price:{price_type:'fixed',amount:interval==='monthly'?'7.00':'70.00',currency:'USD'},billing_cycle:{interval:interval==='monthly'?'month':'year',frequency:1},...(trial?{trial_period:{interval:'day',frequency:14}}:{})})});
+   const response=await fetch(base+'/v1/products',{method:'POST',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':`ent-essentials-v1-${interval}-${trial?'trial':'returning'}`},body:JSON.stringify({name:`Ent Essentials ${interval}${trial?' · 7-day trial':''}`,price:{price_type:'fixed',amount:interval==='monthly'?'7.00':'70.00',currency:'USD'},billing_cycle:{interval:interval==='monthly'?'month':'year',frequency:1},...(trial?{trial_period:{interval:'day',frequency:trialDays}}:{})})});
    if(!response.ok)throw Error('Catalog creation failed with HTTP '+response.status);
    const result=await response.json();if(typeof result.id!=='string'||!result.id.startsWith('prod_'))throw Error('Unexpected catalog response');
    console.log(`BACHS_${interval==='monthly'?'MONTHLY':'YEARLY'}_PRODUCT_ID=${result.id}`);

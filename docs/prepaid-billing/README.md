@@ -2,7 +2,7 @@
 
 14 November 2026. Local implementation; not pushed or deployed.
 
-Settings → Billing retains the compact monthly/yearly tabs. The primary action opens Bachs directly: eligible accounts start the existing USD-card 14-day trial; accounts that have used their trial can pay once for $7/month or $70/year. Existing prepaid plans can extend their access. The additional Ent checkout-choice dialog was removed. Bachs owns payment-method and currency selection; one-time checkout supports eligible local methods and adaptive pricing, while trial checkout requires a USD card.
+Settings → Billing retains the compact monthly/yearly tabs. The primary action opens Bachs directly: eligible accounts start the existing USD-card 7-day trial; accounts that have used their trial can pay once for $7/month or $70/year. Existing prepaid plans can extend their access. The additional Ent checkout-choice dialog was removed. Bachs owns payment-method and currency selection; one-time checkout supports eligible local methods and adaptive pricing, while trial checkout requires a USD card.
 
 | Before | After | Why |
 | --- | --- | --- |

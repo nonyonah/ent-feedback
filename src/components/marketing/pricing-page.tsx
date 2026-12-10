@@ -20,7 +20,7 @@ const questions=[
  ['Can I embed it in my app?','Yes. Install the widget on your website so people can browse and submit feedback without leaving your product. Your public board is also available as a shareable link.'],
  ['How do I manage my subscription?','Open Settings → Billing → Manage subscription to change your billing period or cancel renewal. Prepaid Essentials renews manually from Billing.'],
  ['Are there any usage limits?','Free includes 2 boards with unlimited posts and voters, plus a small Powered by badge. Essentials includes 6 boards and removes the badge. Attachment size and request-rate limits apply to both plans.'],
- ['Is there a free trial?','Yes. Card subscriptions include a 14-day trial. Cancel before it ends to avoid the first charge. Pay-once access using card, bank transfer or crypto starts after payment and has no free trial.'],
+ ['Is there a free trial?',`Yes. Card subscriptions include a ${billingPlan.trialDays}-day trial. Cancel before it ends to avoid the first charge. Pay-once access using card, bank transfer or crypto starts after payment and has no free trial.`],
 ];
 
 export function PricingPage(){

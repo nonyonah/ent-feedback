@@ -45,7 +45,7 @@ export async function startCheckout(workspaceId:string,interval:BillingInterval,
  const product=await client.products.get(attempt.productId);
  const expected=interval==='monthly'?billingPlan.monthly:billingPlan.yearly;
  const trialPeriod=product.trial_period as {interval?:unknown;frequency?:unknown}|undefined;
- if(product.price.currency!=='USD'||product.price.price_type!=='fixed'||Number(product.price.amount)!==Number(expected)||product.billing_cycle?.interval!==(interval==='monthly'?'month':'year')||product.billing_cycle?.frequency!==1||!trialPeriod||trialPeriod.interval!=='day'||trialPeriod.frequency!==14||product.archived_at)throw new ServiceError('retryable','The billing catalog needs attention. Please contact the workspace owner.');
+ if(product.price.currency!=='USD'||product.price.price_type!=='fixed'||Number(product.price.amount)!==Number(expected)||product.billing_cycle?.interval!==(interval==='monthly'?'month':'year')||product.billing_cycle?.frequency!==1||!trialPeriod||trialPeriod.interval!=='day'||trialPeriod.frequency!==billingPlan.trialDays||product.archived_at)throw new ServiceError('retryable','The billing catalog needs attention. Please contact the workspace owner.');
  }
  const env=getServerEnv();
  const origin=env.BACHS_RETURN_ORIGIN??env.NEXT_PUBLIC_APP_URL;

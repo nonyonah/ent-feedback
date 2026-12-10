@@ -1,6 +1,6 @@
 export type BillingMode='subscription'|'prepaid';
 export type BillingInterval='monthly'|'yearly';
-export const billingPlan={name:'Essentials',monthly:'7.00',yearly:'70.00',currency:'USD',trialDays:14} as const;
+export const billingPlan={name:'Essentials',monthly:'7.00',yearly:'70.00',currency:'USD',trialDays:7} as const;
 export function subscriptionHasAccess(subscription:{status:string;trialEnd:Date|string|null;periodEnd:Date|string|null;prepaidUntil?:Date|string|null}|null|undefined,now=Date.now()){
  if(!subscription)return false;
  if(subscription.prepaidUntil&&new Date(subscription.prepaidUntil).getTime()>now)return true;

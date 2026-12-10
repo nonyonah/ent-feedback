@@ -1,6 +1,6 @@
 # Bachs billing
 
-Essentials is $7 USD per month or $70 USD per year, per workspace. Annual billing saves $14 (16.7%) compared with twelve monthly payments. Eligible workspaces receive a 14-day trial; Bachs captures a card at checkout and charges after the trial. Returning subscriptions use separate products without trials.
+Essentials is $7 USD per month or $70 USD per year, per workspace. Annual billing saves $14 (16.7%) compared with twelve monthly payments. Eligible workspaces receive a 7-day trial; Bachs captures a card at checkout and charges after the trial. Returning subscriptions use separate products without trials.
 
 ## Configuration
 
@@ -10,13 +10,13 @@ Set these server-only values in `.env.local` or the deployment secret manager:
 - `BACHS_RETURN_ORIGIN`: optional public HTTPS origin for checkout return URLs when the app runs on localhost (for example your active ngrok tunnel). Bachs rejects localhost return URLs. Update this value when your tunnel address changes.
 - `BACHS_WEBHOOK_SECRET`: signing secret from the configured Bachs webhook endpoint.
 - `BACHS_ORGANIZATION_ID`: organization that owns the products.
-- `BACHS_MONTHLY_TRIAL_PRODUCT_ID`, `BACHS_YEARLY_TRIAL_PRODUCT_ID`: fixed USD products with one-month / one-year billing and a 14-day trial.
+- `BACHS_MONTHLY_TRIAL_PRODUCT_ID`, `BACHS_YEARLY_TRIAL_PRODUCT_ID`: fixed USD products with one-month / one-year billing and a 7-day trial.
 - `BACHS_MONTHLY_PRODUCT_ID`, `BACHS_YEARLY_PRODUCT_ID`: matching products without trials.
 - Plan entitlements are always enforced. Free includes 2 boards, unlimited posts and voters, and a small Powered by badge. Essentials and its active trial include 6 boards and no badge. Data export is reserved for Essentials and is not implemented yet.
 
 Run `npm run db:migrate` before using billing. The migration adds workspace subscriptions, checkout attempts, and deduplicated webhook receipts. Use separate databases and credentials for sandbox and production; sandbox subscription records must never authorize production access.
 
-The local sandbox trial products supplied by the owner were verified as $7/month and $70/year with 14-day trials. Matching non-trial sandbox products were created and configured locally. No checkout or charge was created during setup.
+The local sandbox trial products supplied by the owner were verified as $7/month and $70/year with 7-day trials. Matching non-trial sandbox products were created and configured locally. No checkout or charge was created during setup.
 
 ## Webhook setup
 

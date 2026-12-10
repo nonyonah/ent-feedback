@@ -4,7 +4,7 @@ import {createHmac} from 'node:crypto';
 import {webhooks} from '@bachs/sdk';
 import {subscriptionHasAccess,billingPlan} from '../src/lib/billing';
 const now=Date.now(),future=new Date(now+86400000),past=new Date(now-1);
-test('Essentials prices are decimal USD amounts with a 14-day trial',()=>{assert.equal(billingPlan.monthly,'7.00');assert.equal(billingPlan.yearly,'70.00');assert.equal(billingPlan.trialDays,14);assert.equal(Number(billingPlan.monthly)*12-Number(billingPlan.yearly),14);});
+test('Essentials prices are decimal USD amounts with a 7-day trial',()=>{assert.equal(billingPlan.monthly,'7.00');assert.equal(billingPlan.yearly,'70.00');assert.equal(billingPlan.trialDays,7);assert.equal(Number(billingPlan.monthly)*12-Number(billingPlan.yearly),14);});
 test('entitlements require a confirmed trial or paid period; redirects cannot grant access',()=>{
  assert.equal(subscriptionHasAccess(null,now),false);
  for(const status of ['none','unpaid','canceled','paused','pending','checkout.completed'])assert.equal(subscriptionHasAccess({status,periodEnd:future,trialEnd:future},now),false);
